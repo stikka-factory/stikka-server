@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # The web app comes from stikka-mqtt, built for serving at / in server mode.
-FROM node:22-alpine AS web
-RUN apk add --no-cache git bash
+# Full Debian image: it already has git, bash and the GNU find that
+# stikka-mqtt's generate-fonts-index.sh needs (busybox find lacks -printf).
+FROM node:22 AS web
 ARG FRONTEND_REPO=https://github.com/stikka-factory/stikka-mqtt
 ARG FRONTEND_REF=main
 WORKDIR /src
