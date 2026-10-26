@@ -41,13 +41,13 @@ export async function buildApp(
 
   const fontsDir = path.resolve(config.DATA_DIR, 'fonts')
   await mkdir(fontsDir, { recursive: true })
-  await app.register(fastifyStatic, { root: fontsDir, prefix: '/fonts/', decorateReply: false })
+  await app.register(fastifyStatic, { root: fontsDir, prefix: '/uploads/fonts/', decorateReply: false })
+  await app.register(nodeRoutes, { db, hub, config })
+  await app.register(apiRoutes, { db, hub, config })
+  // Registered last: the web app's catch-all must not shadow /api or /config.json.
   if (config.WEB_ROOT) {
     await app.register(fastifyStatic, { root: path.resolve(config.WEB_ROOT), prefix: '/', wildcard: true })
   }
-
-  await app.register(nodeRoutes, { db, hub, config })
-  await app.register(apiRoutes, { db, hub, config })
 
   hub.start()
   app.addHook('onClose', async () => {

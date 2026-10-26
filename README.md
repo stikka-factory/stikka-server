@@ -25,6 +25,8 @@ docker compose up -d
 
 Caddy fetches a Let's Encrypt certificate for `DOMAIN` on first start. The app runs database migrations itself on startup.
 
+The image includes the web app, built from [stikka-mqtt](https://github.com/stikka-factory/stikka-mqtt) (`FRONTEND_REF` build arg, default `main`) and served at `/`. Its settings come from the `APP_*` variables in `.env`.
+
 Back up the `pg_data` and `app_data` volumes (`app_data` holds uploaded fonts), e.g. a nightly `docker compose exec postgres pg_dump -U stikka stikka`.
 
 ## Adding a printer
@@ -78,10 +80,12 @@ Open to anyone with the link (same as today's app):
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/api/printers` | All nodes with status, roll, location |
-| POST | `/api/jobs` | `{node_id, payload_type, payload_encoding, payload, copies?, stats_kind?}`, same payload shapes the frontend already builds |
+| POST | `/api/jobs` | `{node_id, payload_type, payload_encoding, payload, copies?}`, same payload shapes the frontend already builds |
 | GET | `/api/jobs/:id` | Job status |
 | GET | `/api/stats` | Print counters |
-| GET, POST | `/api/fonts` | List fonts / upload one (multipart, `file` and optional `name`) |
+| POST | `/api/stats/record` | `{kind}` (`cat`, `dog`, `dino`, `upload`, `webcam`, `none`), sent by the web app after a print |
+| GET | `/config.json` | Web app settings in server mode, from the `APP_*` env vars |
+| GET, POST | `/api/fonts` | List fonts / upload one (multipart, `file` and optional `name`); files served under `/uploads/fonts/` |
 | WS | `/api/ws` | Live updates: `snapshot`, `printer.updated`, `printer.removed`, `job.updated`, `stats.updated`, `fonts.updated` |
 
 Admin (`Authorization: Bearer $ADMIN_TOKEN`):

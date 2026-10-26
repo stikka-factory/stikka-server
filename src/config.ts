@@ -1,5 +1,10 @@
 import { z } from 'zod'
 
+const boolFlag = z
+  .enum(['true', 'false'])
+  .transform(v => v === 'true')
+  .optional()
+
 const Env = z.object({
   PORT: z.coerce.number().int().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -20,6 +25,15 @@ const Env = z.object({
   JOB_TTL_S: z.coerce.number().int().positive().default(5 * 60),
   PING_INTERVAL_S: z.coerce.number().int().positive().default(20),
   MAX_JOB_BYTES: z.coerce.number().int().positive().default(8 * 1024 * 1024),
+  // Web app settings served as /config.json (the `app` block of stikka-mqtt's
+  // StaticModeConfig). Unset ones fall back to the frontend's defaults.
+  APP_NAME: z.string().optional(),
+  APP_SUBTITLE: z.string().optional(),
+  APP_ZPL_EXAMPLE: z.string().optional(),
+  APP_ZPL_RAW_ENABLED: boolFlag,
+  APP_CABLE_LABEL_ENABLED: boolFlag,
+  APP_CABLE_LABEL_ZPL_TEMPLATE: z.string().optional(),
+  APP_TEXT_OVERLAY_ENABLED: boolFlag,
 })
 
 export type Config = z.infer<typeof Env>

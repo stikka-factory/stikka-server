@@ -182,9 +182,15 @@ export class Hub {
     socket.on('pong', () => {
       live.alive = true
     })
+    // Handle a node's messages strictly in order: each one is async (DB
+    // writes), and a status must never overtake the hello sent before it.
+    let queue = Promise.resolve()
     socket.on('message', (data, isBinary) => {
       if (isBinary) return
-      void this.onNodeText(nodeId, data.toString()).catch(err => this.log.warn({ err, nodeId }, 'node message failed'))
+      const text = data.toString()
+      queue = queue
+        .then(() => this.onNodeText(nodeId, text))
+        .catch(err => this.log.warn({ err, nodeId }, 'node message failed'))
     })
     socket.on('close', () => {
       if (this.nodes.get(nodeId)?.socket !== socket) return
@@ -371,7 +377,6 @@ export class Hub {
     payloadType: PayloadType
     payload: Buffer
     copies: number
-    statsKind?: StatsKind
   }): Promise<{ job_id: string; status: string; expires_at: string }> {
     const id = newJobId()
     const sha = createHash('sha256').update(input.payload).digest('hex')
@@ -381,7 +386,6 @@ export class Hub {
        returning expires_at`,
       [id, input.nodeId, input.payloadType, input.payload, sha, input.copies, this.config.JOB_TTL_S],
     )
-    await this.recordPrint(input.statsKind)
     const offered = await this.offerJob(id)
     return { job_id: id, status: offered ? 'offered' : 'queued', expires_at: rows[0]!.expires_at.toISOString() }
   }
@@ -471,8 +475,10 @@ export class Hub {
     await this.db.query(`delete from jobs where created_at < now() - interval '30 days'`)
   }
 
-  private async recordPrint(kind?: StatsKind): Promise<void> {
-    const column = kind ? STATS_COLUMNS[kind] : undefined
+  // Called by the browser after a successful print, same as the
+  // record_print() RPC it called on Supabase.
+  async recordPrint(kind: StatsKind): Promise<void> {
+    const column = STATS_COLUMNS[kind]
     // `column` comes from the fixed STATS_COLUMNS map, never from input.
     const extra = column ? `, ${column} = ${column} + 1` : ''
     await this.db.query(`update print_stats set printed_total = printed_total + 1, updated_at = now()${extra} where id = 1`)
