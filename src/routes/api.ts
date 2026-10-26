@@ -1,0 +1,196 @@
+// Endpoints the web app talks to. Printing, fonts and stats stay open to
+// anyone with the link, as they are today; managing nodes needs ADMIN_TOKEN.
+
+import { createWriteStream } from 'node:fs'
+import { mkdir, rename, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import { adminTokenMatches, newPairingCode } from '../auth.js'
+import type { Config } from '../config.js'
+import type { Db } from '../db.js'
+import { isStatsKind, NameTakenError, type Hub } from '../hub.js'
+import { PayloadType } from '../protocol.js'
+
+const PairingBody = z.object({ name: z.string().max(64).optional() })
+const RenameBody = z.object({ name: z.string() })
+const LocationBody = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
+
+// Same payload shapes the frontend's MQTT path produces today
+// (PrintCommandPayload in stikka-mqtt's mqtt-client.ts), so the browser-side
+// rasterizers don't change. The server decodes to raw bytes once.
+const JobBody = z.object({
+  node_id: z.string().max(64),
+  payload_type: PayloadType,
+  payload_encoding: z.enum(['data_url', 'utf8', 'base64_png', 'base64_bytes', 'base64_utf8']),
+  payload: z.string().min(1),
+  copies: z.number().int().min(1).max(100).default(1),
+  stats_kind: z.string().optional(),
+})
+
+const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
+
+export function decodePayload(encoding: z.infer<typeof JobBody>['payload_encoding'], payload: string): Buffer {
+  switch (encoding) {
+    case 'utf8':
+      return Buffer.from(payload, 'utf8')
+    case 'data_url': {
+      const comma = payload.indexOf(',')
+      if (!payload.startsWith('data:') || comma < 0 || !payload.slice(0, comma).endsWith(';base64')) {
+        throw new RangeError('payload is not a base64 data URL')
+      }
+      return Buffer.from(payload.slice(comma + 1), 'base64')
+    }
+    default:
+      return Buffer.from(payload, 'base64')
+  }
+}
+
+export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; config: Config }): Promise<void> {
+  const { db, hub, config } = opts
+  const fontsDir = path.join(config.DATA_DIR, 'fonts')
+
+  const requireAdmin = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!adminTokenMatches(req.headers.authorization, config.ADMIN_TOKEN)) {
+      return reply.code(401).send({ error: 'unauthorized' })
+    }
+  }
+
+  app.get('/api/health', async () => ({ ok: true }))
+
+  app.get('/api/ws', { websocket: true }, async socket => {
+    await hub.attachBrowser(socket)
+  })
+
+  // ── Printers ───────────────────────────────────────────────────────────
+
+  app.get('/api/printers', async () => ({ printers: await hub.listPrinters() }))
+
+  app.post('/api/pairing-codes', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = PairingBody.safeParse(req.body ?? {})
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newPairingCode()
+      const { rows } = await db.query<{ expires_at: Date }>(
+        `insert into pairing_codes (code, name, expires_at) values ($1, $2, now() + make_interval(secs => $3))
+         on conflict (code) do nothing returning expires_at`,
+        [code, body.data.name ?? null, config.PAIRING_CODE_TTL_S],
+      )
+      if (rows[0]) return reply.code(201).send({ code, name: body.data.name ?? null, expires_at: rows[0].expires_at })
+    }
+    throw new Error('Could not allocate a pairing code')
+  })
+
+  app.patch<{ Params: { id: string } }>('/api/printers/:id', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = RenameBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      if (!(await hub.renameNode(req.params.id, body.data.name.trim()))) return reply.code(404).send({ error: 'not_found' })
+    } catch (err) {
+      if (err instanceof NameTakenError) return reply.code(409).send({ error: 'name_taken', message: err.message })
+      if (err instanceof RangeError) return reply.code(400).send({ error: 'invalid_name', message: err.message })
+      throw err
+    }
+    return hub.getPrinter(req.params.id)
+  })
+
+  app.delete<{ Params: { id: string } }>('/api/printers/:id', { preHandler: requireAdmin }, async (req, reply) => {
+    if (!(await hub.revokeNode(req.params.id))) return reply.code(404).send({ error: 'not_found' })
+    return reply.code(204).send()
+  })
+
+  app.put<{ Params: { id: string } }>('/api/printers/:id/location', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = LocationBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    if (!(await hub.setManualLocation(req.params.id, body.data.lat, body.data.lon))) {
+      return reply.code(404).send({ error: 'not_found' })
+    }
+    return hub.getPrinter(req.params.id)
+  })
+
+  app.delete<{ Params: { id: string } }>('/api/printers/:id/location', { preHandler: requireAdmin }, async req => {
+    await hub.clearManualLocation(req.params.id)
+    return hub.getPrinter(req.params.id)
+  })
+
+  // ── Jobs ───────────────────────────────────────────────────────────────
+
+  app.post('/api/jobs', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = JobBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request', issues: body.error.issues.slice(0, 5) })
+    const printer = await hub.getPrinter(body.data.node_id)
+    if (!printer) return reply.code(404).send({ error: 'unknown_printer' })
+
+    let payload: Buffer
+    try {
+      payload = decodePayload(body.data.payload_encoding, body.data.payload)
+    } catch (err) {
+      return reply.code(400).send({ error: 'invalid_payload', message: (err as Error).message })
+    }
+    if (payload.length === 0) return reply.code(400).send({ error: 'invalid_payload' })
+    if (payload.length > config.MAX_JOB_BYTES) return reply.code(413).send({ error: 'payload_too_large' })
+
+    const job = await hub.createJob({
+      nodeId: body.data.node_id,
+      payloadType: body.data.payload_type,
+      payload,
+      copies: body.data.copies,
+      statsKind: isStatsKind(body.data.stats_kind) ? body.data.stats_kind : undefined,
+    })
+    return reply.code(202).send(job)
+  })
+
+  app.get<{ Params: { id: string } }>('/api/jobs/:id', async (req, reply) => {
+    const job = await hub.getJob(req.params.id)
+    return job ?? reply.code(404).send({ error: 'not_found' })
+  })
+
+  // ── Stats ──────────────────────────────────────────────────────────────
+
+  app.get('/api/stats', async () => hub.getStats())
+
+  // ── Fonts ──────────────────────────────────────────────────────────────
+
+  app.get('/api/fonts', async () => {
+    const { rows } = await db.query<{ name: string; file_name: string; uploaded_at: Date }>(
+      'select name, file_name, uploaded_at from fonts order by lower(name)',
+    )
+    return { fonts: rows.map(r => ({ name: r.name, url: `/fonts/${encodeURIComponent(r.file_name)}`, uploaded_at: r.uploaded_at })) }
+  })
+
+  // multipart/form-data with a `file` part; the font name defaults to the
+  // file name without extension, or a `name` field sent before the file.
+  app.post('/api/fonts', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    let fieldName: string | undefined
+    for await (const part of req.parts()) {
+      if (part.type === 'field') {
+        if (part.fieldname === 'name' && typeof part.value === 'string') fieldName = part.value.trim()
+        continue
+      }
+      const ext = path.extname(part.filename).toLowerCase()
+      if (!FONT_EXTENSIONS.has(ext)) {
+        part.file.resume()
+        return reply.code(400).send({ error: 'unsupported_font_type' })
+      }
+      const name = (fieldName || path.basename(part.filename, ext)).slice(0, 128)
+      const fileName = `${name.replace(/[^\w.-]+/g, '_')}${ext}`
+      await mkdir(fontsDir, { recursive: true })
+      const tmp = path.join(fontsDir, `.${fileName}.${process.pid}.tmp`)
+      await pipeline(part.file, createWriteStream(tmp))
+      if (part.file.truncated) {
+        await rm(tmp, { force: true })
+        return reply.code(413).send({ error: 'font_too_large' })
+      }
+      await rename(tmp, path.join(fontsDir, fileName))
+      await db.query(
+        `insert into fonts (name, file_name) values ($1, $2)
+         on conflict (name) do update set file_name = excluded.file_name, uploaded_at = now()`,
+        [name, fileName],
+      )
+      hub.broadcast({ type: 'fonts.updated' })
+      return reply.code(201).send({ name, url: `/fonts/${encodeURIComponent(fileName)}` })
+    }
+    return reply.code(400).send({ error: 'missing_file' })
+  })
+}

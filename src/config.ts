@@ -1,0 +1,37 @@
+import { z } from 'zod'
+
+const Env = z.object({
+  PORT: z.coerce.number().int().default(3000),
+  HOST: z.string().default('0.0.0.0'),
+  DATABASE_URL: z.string().min(1),
+  // Public base URL nodes and browsers reach the server at, e.g.
+  // https://print.example.org. Used to build absolute URLs for nodes.
+  PUBLIC_URL: z.string().url().default('http://localhost:3000'),
+  // Bearer token for node management (pairing codes, rename, revoke,
+  // location). A stopgap until a real admin login exists.
+  ADMIN_TOKEN: z.string().min(16),
+  DATA_DIR: z.string().default('./data'),
+  // Built stikka-mqtt frontend to serve at /. Optional.
+  WEB_ROOT: z.string().optional(),
+  // Wi-Fi geolocation provider: none | beacondb | google
+  GEO_PROVIDER: z.enum(['none', 'beacondb', 'google']).default('none'),
+  GEO_API_KEY: z.string().optional(),
+  PAIRING_CODE_TTL_S: z.coerce.number().int().positive().default(15 * 60),
+  JOB_TTL_S: z.coerce.number().int().positive().default(5 * 60),
+  PING_INTERVAL_S: z.coerce.number().int().positive().default(20),
+  MAX_JOB_BYTES: z.coerce.number().int().positive().default(8 * 1024 * 1024),
+})
+
+export type Config = z.infer<typeof Env>
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = Env.safeParse(env)
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(i => `  ${i.path.join('.')}: ${i.message}`).join('\n')
+    throw new Error(`Invalid environment:\n${issues}`)
+  }
+  if (parsed.data.GEO_PROVIDER === 'google' && !parsed.data.GEO_API_KEY) {
+    throw new Error('GEO_PROVIDER=google needs GEO_API_KEY')
+  }
+  return parsed.data
+}

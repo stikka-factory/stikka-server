@@ -1,0 +1,330 @@
+import { createHash } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AccessPoint } from '../src/protocol.js'
+import { decodePayload } from '../src/routes/api.js'
+import { ADMIN, api, connectBrowser, connectNode, enroll, startServer, type TestServer } from './helpers.js'
+
+let server: TestServer
+let geoCalls: AccessPoint[][]
+
+beforeEach(async () => {
+  geoCalls = []
+  server = await startServer(async aps => {
+    geoCalls.push(aps)
+    return { lat: 47.37, lon: 8.54, accuracy_m: 30 }
+  })
+})
+
+afterEach(async () => {
+  await server.app.close()
+})
+
+describe('enrollment', () => {
+  it('needs the admin token to create a pairing code', async () => {
+    expect((await api(server, 'POST', '/api/pairing-codes', {})).status).toBe(401)
+    expect((await api(server, 'POST', '/api/pairing-codes', {}, 'wrong')).status).toBe(401)
+    const res = await api(server, 'POST', '/api/pairing-codes', { name: 'front-desk' }, ADMIN)
+    expect(res.status).toBe(201)
+    expect(res.json.code).toMatch(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/)
+  })
+
+  it('exchanges a code once for a node secret and the chosen name', async () => {
+    const code = (await api(server, 'POST', '/api/pairing-codes', { name: 'front-desk' }, ADMIN)).json.code as string
+    // Typed sloppily on the node: lower case, no dash.
+    const sloppy = code.toLowerCase().replace('-', '')
+    const res = await api(server, 'POST', '/api/node/enroll', { code: sloppy, chip_id: 'aabbcc112233' })
+    expect(res.status).toBe(200)
+    expect(res.json.name).toBe('front-desk')
+    expect(res.json.node_secret.length).toBeGreaterThan(40)
+    expect(res.json.ws_url).toBe(server.base.replace('http', 'ws') + '/api/node/ws')
+
+    const again = await api(server, 'POST', '/api/node/enroll', { code })
+    expect(again.status).toBe(403)
+  })
+
+  it('rejects unknown codes', async () => {
+    expect((await api(server, 'POST', '/api/node/enroll', { code: 'ABC-DEF' })).status).toBe(403)
+    expect((await api(server, 'POST', '/api/node/enroll', { code: '!!' })).status).toBe(400)
+  })
+
+  it('keeps identity and name when the same board re-pairs, and retires the old secret', async () => {
+    const first = await enroll(server, 'lab', 'chip-1')
+    const second = await enroll(server, undefined, 'chip-1')
+    expect(second.node_id).toBe(first.node_id)
+    expect(second.name).toBe('lab')
+    await expect(connectNode(server, first)).rejects.toThrow('HTTP 401')
+    const node = await connectNode(server, second)
+    await node.next(m => m.type === 'welcome')
+    node.close()
+  })
+
+  it('makes default names unique', async () => {
+    const a = await enroll(server, 'printer')
+    const b = await enroll(server, 'printer')
+    expect(a.name).toBe('printer')
+    expect(b.name).toBe('printer-2')
+  })
+})
+
+describe('node connection', () => {
+  it('refuses a bad token before the upgrade', async () => {
+    const node = await enroll(server, 'n1')
+    await expect(connectNode(server, { node_id: node.node_id, node_secret: 'nope' })).rejects.toThrow('HTTP 401')
+  })
+
+  it('welcomes the node and relays hello and status to browsers', async () => {
+    const creds = await enroll(server, 'front-desk')
+    const browser = await connectBrowser(server)
+    const snapshot = await browser.next(m => m.type === 'snapshot')
+    expect(snapshot.printers).toHaveLength(1)
+    expect(snapshot.printers[0].state).toBe('offline')
+
+    const node = await connectNode(server, creds)
+    const welcome = await node.next(m => m.type === 'welcome')
+    expect(welcome).toMatchObject({ v: 1, node_id: creds.node_id, name: 'front-desk' })
+
+    node.send({ type: 'hello', firmware: '1.4.0', printer: { protocol: 'zpl', method: 'network', connected: true, dpi: 203 } })
+    node.send({
+      type: 'status',
+      state: 'idle',
+      error: null,
+      roll: { state: 'low', source: 'sensor' },
+      node: { firmware: '1.4.0', rssi_dbm: -61 },
+    })
+    const update = await browser.next(m => m.type === 'printer.updated' && m.printer.roll?.state === 'low')
+    expect(update.printer).toMatchObject({
+      name: 'front-desk',
+      online: true,
+      state: 'idle',
+      firmware: '1.4.0',
+      printer: { protocol: 'zpl', dpi: 203 },
+      roll: { state: 'low', source: 'sensor' },
+    })
+
+    node.close()
+    const offline = await browser.next(m => m.type === 'printer.updated' && m.printer.online === false)
+    expect(offline.printer.state).toBe('offline')
+    browser.close()
+  })
+
+  it('defaults roll status to ok for a node without a sensor', async () => {
+    const creds = await enroll(server, 'no-sensor')
+    const printers = (await api(server, 'GET', '/api/printers')).json.printers
+    expect(printers.find((p: any) => p.node_id === creds.node_id).roll).toEqual({ state: 'ok', source: 'default' })
+  })
+
+  it('ignores invalid messages without dropping the connection', async () => {
+    const creds = await enroll(server, 'n1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.ws.send('not json')
+    node.send({ type: 'status', state: 'exploded' })
+    node.send({ type: 'status', state: 'printing' })
+    await new Promise(r => setTimeout(r, 200))
+    const printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
+    expect(printer.state).toBe('printing')
+    node.close()
+  })
+})
+
+describe('jobs', () => {
+  it('offers a job, serves its payload to the right node only, and tracks status', async () => {
+    const creds = await enroll(server, 'p1')
+    const other = await enroll(server, 'p2')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+
+    const zpl = '^XA^FO50,50^FDHello^FS^XZ'
+    const created = await api(server, 'POST', '/api/jobs', {
+      node_id: creds.node_id,
+      payload_type: 'zpl',
+      payload_encoding: 'utf8',
+      payload: zpl,
+      stats_kind: 'cat',
+    })
+    expect(created.status).toBe(202)
+    expect(created.json.status).toBe('offered')
+
+    const offer = await node.next(m => m.type === 'job.offer')
+    expect(offer).toMatchObject({
+      job_id: created.json.job_id,
+      payload_type: 'zpl',
+      payload_encoding: 'binary',
+      payload_size: zpl.length,
+      payload_sha256: createHash('sha256').update(zpl).digest('hex'),
+      copies: 1,
+    })
+
+    const auth = (c: typeof creds) => ({ authorization: `Bearer ${c.node_id}.${c.node_secret}` })
+    const bytes = await fetch(offer.payload_url, { headers: auth(creds) })
+    expect(bytes.status).toBe(200)
+    expect(await bytes.text()).toBe(zpl)
+    expect((await fetch(offer.payload_url, { headers: auth(other) })).status).toBe(404)
+    expect((await fetch(offer.payload_url)).status).toBe(401)
+
+    node.send({ type: 'job.update', job_id: offer.job_id, status: 'done' })
+    await new Promise(r => setTimeout(r, 200))
+    expect((await api(server, 'GET', `/api/jobs/${offer.job_id}`)).json.status).toBe('done')
+    // Finished jobs can't be downloaded again.
+    expect((await fetch(offer.payload_url, { headers: auth(creds) })).status).toBe(404)
+
+    const stats = (await api(server, 'GET', '/api/stats')).json
+    expect(stats.printed_total).toBe(1)
+    expect(stats.printed_cats).toBe(1)
+    node.close()
+  })
+
+  it('queues a job for an offline node and offers it on connect', async () => {
+    const creds = await enroll(server, 'p1')
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    const created = await api(server, 'POST', '/api/jobs', {
+      node_id: creds.node_id,
+      payload_type: 'image',
+      payload_encoding: 'data_url',
+      payload: `data:image/png;base64,${png.toString('base64')}`,
+    })
+    expect(created.json.status).toBe('queued')
+
+    const node = await connectNode(server, creds)
+    const offer = await node.next(m => m.type === 'job.offer')
+    expect(offer.job_id).toBe(created.json.job_id)
+    const res = await fetch(offer.payload_url, { headers: { authorization: `Bearer ${creds.node_id}.${creds.node_secret}` } })
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(png)
+    node.close()
+  })
+
+  it('expires jobs nobody picked up', async () => {
+    const creds = await enroll(server, 'p1')
+    const created = await api(server, 'POST', '/api/jobs', {
+      node_id: creds.node_id,
+      payload_type: 'zpl',
+      payload_encoding: 'utf8',
+      payload: '^XA^XZ',
+    })
+    await server.db.query(`update jobs set expires_at = now() - interval '1 second'`)
+    await server.hub.expireJobs()
+    expect((await api(server, 'GET', `/api/jobs/${created.json.job_id}`)).json.status).toBe('expired')
+  })
+
+  it('rejects unknown printers and bad payloads', async () => {
+    const creds = await enroll(server, 'p1')
+    const base = { payload_type: 'zpl', payload_encoding: 'utf8', payload: '^XA^XZ' }
+    expect((await api(server, 'POST', '/api/jobs', { ...base, node_id: 'node_missing' })).status).toBe(404)
+    expect(
+      (await api(server, 'POST', '/api/jobs', { ...base, node_id: creds.node_id, payload_encoding: 'data_url' })).status,
+    ).toBe(400)
+  })
+})
+
+describe('names', () => {
+  it('renames from the web app and pushes the new name to the node', async () => {
+    const creds = await enroll(server, 'old')
+    await enroll(server, 'taken')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+
+    expect((await api(server, 'PATCH', `/api/printers/${creds.node_id}`, { name: 'new' })).status).toBe(401)
+    const res = await api(server, 'PATCH', `/api/printers/${creds.node_id}`, { name: 'Front Desk' }, ADMIN)
+    expect(res.json.name).toBe('Front Desk')
+    expect(await node.next(m => m.type === 'config.set')).toMatchObject({ name: 'Front Desk' })
+
+    expect((await api(server, 'PATCH', `/api/printers/${creds.node_id}`, { name: 'TAKEN' }, ADMIN)).status).toBe(409)
+    expect((await api(server, 'PATCH', `/api/printers/${creds.node_id}`, { name: 'bad/name' }, ADMIN)).status).toBe(400)
+    node.close()
+  })
+
+  it('accepts a rename made on the node, unless the name is taken', async () => {
+    const creds = await enroll(server, 'node-a')
+    await enroll(server, 'node-b')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+
+    node.send({ type: 'status', state: 'idle', name: 'node-c' })
+    await new Promise(r => setTimeout(r, 200))
+    expect((await api(server, 'GET', '/api/printers')).json.printers.map((p: any) => p.name)).toContain('node-c')
+
+    node.send({ type: 'status', state: 'idle', name: 'node-b' })
+    expect(await node.next(m => m.type === 'config.set')).toMatchObject({ name: 'node-c' })
+    node.close()
+  })
+})
+
+describe('location', () => {
+  const aps = [
+    { bssid: 'a4:2b:b0:11:22:33', rssi: -48, channel: 6 },
+    { bssid: '3c:84:6a:44:55:66', rssi: -71 },
+  ]
+
+  it('fills in coordinates from a Wi-Fi scan', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'wifi.scan', aps })
+    await new Promise(r => setTimeout(r, 200))
+    expect(geoCalls).toEqual([aps])
+    const printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
+    expect(printer.location).toMatchObject({ lat: 47.37, lon: 8.54, accuracy_m: 30, source: 'wifi' })
+    node.close()
+  })
+
+  it('keeps a manual pin over later Wi-Fi fixes until it is cleared', async () => {
+    const creds = await enroll(server, 'p1')
+    await api(server, 'PUT', `/api/printers/${creds.node_id}/location`, { lat: 1, lon: 2 }, ADMIN)
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'wifi.scan', aps })
+    await new Promise(r => setTimeout(r, 200))
+    let printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
+    expect(printer.location).toMatchObject({ lat: 1, lon: 2, source: 'manual' })
+
+    await api(server, 'DELETE', `/api/printers/${creds.node_id}/location`, undefined, ADMIN)
+    node.send({ type: 'wifi.scan', aps })
+    await new Promise(r => setTimeout(r, 200))
+    printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
+    expect(printer.location).toMatchObject({ lat: 47.37, source: 'wifi' })
+    node.close()
+  })
+})
+
+describe('revoking', () => {
+  it('disconnects the node and invalidates its secret', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    expect((await api(server, 'DELETE', `/api/printers/${creds.node_id}`, undefined, ADMIN)).status).toBe(204)
+    expect(await node.closed).toBe(4001)
+    await expect(connectNode(server, creds)).rejects.toThrow('HTTP 401')
+    expect((await api(server, 'GET', '/api/printers')).json.printers).toEqual([])
+  })
+})
+
+describe('fonts', () => {
+  it('stores an uploaded font and serves it', async () => {
+    const form = new FormData()
+    form.append('name', 'Comic Neue')
+    form.append('file', new Blob([Buffer.from('fake-font-bytes')]), 'ComicNeue.ttf')
+    const res = await fetch(`${server.base}/api/fonts`, { method: 'POST', body: form })
+    expect(res.status).toBe(201)
+    const { fonts } = (await api(server, 'GET', '/api/fonts')).json
+    expect(fonts).toHaveLength(1)
+    expect(fonts[0].name).toBe('Comic Neue')
+    expect(await (await fetch(server.base + fonts[0].url)).text()).toBe('fake-font-bytes')
+  })
+
+  it('rejects non-font files', async () => {
+    const form = new FormData()
+    form.append('file', new Blob(['x']), 'evil.html')
+    expect((await fetch(`${server.base}/api/fonts`, { method: 'POST', body: form })).status).toBe(400)
+  })
+})
+
+describe('decodePayload', () => {
+  it('decodes every encoding the frontend uses', () => {
+    expect(decodePayload('utf8', '^XA').toString()).toBe('^XA')
+    expect(decodePayload('base64_utf8', Buffer.from('^XA').toString('base64')).toString()).toBe('^XA')
+    expect(decodePayload('base64_bytes', 'AQID')).toEqual(Buffer.from([1, 2, 3]))
+    expect(decodePayload('data_url', 'data:image/png;base64,AQID')).toEqual(Buffer.from([1, 2, 3]))
+    expect(() => decodePayload('data_url', 'AQID')).toThrow()
+  })
+})

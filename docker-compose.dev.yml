@@ -1,0 +1,18 @@
+# Local development without a domain or TLS:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# The app is then on http://localhost:3000 and Postgres on localhost:5432.
+services:
+  caddy:
+    profiles: ["prod"]
+
+  app:
+    build: .
+    image: stikka-server:dev
+    ports:
+      - "3000:3000"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+
+  postgres:
+    ports:
+      - "5432:5432"
