@@ -182,9 +182,15 @@ export class Hub {
     socket.on('pong', () => {
       live.alive = true
     })
+    // Handle a node's messages strictly in order: each one is async (DB
+    // writes), and a status must never overtake the hello sent before it.
+    let queue = Promise.resolve()
     socket.on('message', (data, isBinary) => {
       if (isBinary) return
-      void this.onNodeText(nodeId, data.toString()).catch(err => this.log.warn({ err, nodeId }, 'node message failed'))
+      const text = data.toString()
+      queue = queue
+        .then(() => this.onNodeText(nodeId, text))
+        .catch(err => this.log.warn({ err, nodeId }, 'node message failed'))
     })
     socket.on('close', () => {
       if (this.nodes.get(nodeId)?.socket !== socket) return
