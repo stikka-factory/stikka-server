@@ -26,8 +26,9 @@ const JobBody = z.object({
   payload_encoding: z.enum(['data_url', 'utf8', 'base64_png', 'base64_bytes', 'base64_utf8']),
   payload: z.string().min(1),
   copies: z.number().int().min(1).max(100).default(1),
-  stats_kind: z.string().optional(),
 })
+
+const StatsBody = z.object({ kind: z.string() })
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
 
@@ -58,6 +59,21 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   }
 
   app.get('/api/health', async () => ({ ok: true }))
+
+  // The web app reads its settings from /config.json. Served from env here
+  // instead of a file written at deploy time, as GitHub Pages needed.
+  app.get('/config.json', async (_req, reply) => {
+    const appSettings = {
+      name: config.APP_NAME,
+      subtitle: config.APP_SUBTITLE,
+      zplExample: config.APP_ZPL_EXAMPLE,
+      zplRawEnabled: config.APP_ZPL_RAW_ENABLED,
+      cableLabelEnabled: config.APP_CABLE_LABEL_ENABLED,
+      cableLabelZPLTemplate: config.APP_CABLE_LABEL_ZPL_TEMPLATE,
+      textOverlayEnabled: config.APP_TEXT_OVERLAY_ENABLED,
+    }
+    return reply.header('cache-control', 'no-store').send({ mode: 'server', app: appSettings })
+  })
 
   app.get('/api/ws', { websocket: true }, async socket => {
     await hub.attachBrowser(socket)
@@ -136,7 +152,6 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
       payloadType: body.data.payload_type,
       payload,
       copies: body.data.copies,
-      statsKind: isStatsKind(body.data.stats_kind) ? body.data.stats_kind : undefined,
     })
     return reply.code(202).send(job)
   })
@@ -150,13 +165,20 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
 
   app.get('/api/stats', async () => hub.getStats())
 
+  app.post('/api/stats/record', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = StatsBody.safeParse(req.body)
+    if (!body.success || !isStatsKind(body.data.kind)) return reply.code(400).send({ error: 'invalid_kind' })
+    await hub.recordPrint(body.data.kind)
+    return reply.code(204).send()
+  })
+
   // ── Fonts ──────────────────────────────────────────────────────────────
 
   app.get('/api/fonts', async () => {
     const { rows } = await db.query<{ name: string; file_name: string; uploaded_at: Date }>(
       'select name, file_name, uploaded_at from fonts order by lower(name)',
     )
-    return { fonts: rows.map(r => ({ name: r.name, url: `/fonts/${encodeURIComponent(r.file_name)}`, uploaded_at: r.uploaded_at })) }
+    return { fonts: rows.map(r => ({ name: r.name, url: `/uploads/fonts/${encodeURIComponent(r.file_name)}`, uploaded_at: r.uploaded_at })) }
   })
 
   // multipart/form-data with a `file` part; the font name defaults to the
@@ -189,7 +211,7 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
         [name, fileName],
       )
       hub.broadcast({ type: 'fonts.updated' })
-      return reply.code(201).send({ name, url: `/fonts/${encodeURIComponent(fileName)}` })
+      return reply.code(201).send({ name, url: `/uploads/fonts/${encodeURIComponent(fileName)}` })
     }
     return reply.code(400).send({ error: 'missing_file' })
   })

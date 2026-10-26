@@ -23,9 +23,12 @@ export const PrinterInfo = z.object({
   connected: z.boolean(),
   model: z.string().max(128).optional(),
   dpi: z.number().int().positive().optional(),
-  // Rendering parameters the browser needs (label size, QL/Seiko raster
-  // settings, ...). Passed through to the web app unchanged, same as the
-  // `label`/`capabilities` objects in today's MQTT status snapshot.
+  // Rendering parameters the browser needs, passed through to the web app
+  // unchanged. Same keys as today's MQTT status snapshot (buildStatusJson()
+  // in stikka-esp32): label {width, length (mm), isRound, verticalOffset,
+  // cut}; capabilities {zplCompression, qlPrintheadPx, qlInvalidateBytes,
+  // qlAutoCut, qlFeedMarginDots, qlRightMarginDots, seikoMaxDots,
+  // seikoDensity, seikoSpeed}.
   label: z.record(z.string(), z.unknown()).optional(),
   capabilities: z.record(z.string(), z.unknown()).optional(),
 })

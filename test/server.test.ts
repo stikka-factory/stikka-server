@@ -140,7 +140,6 @@ describe('jobs', () => {
       payload_type: 'zpl',
       payload_encoding: 'utf8',
       payload: zpl,
-      stats_kind: 'cat',
     })
     expect(created.status).toBe(202)
     expect(created.json.status).toBe('offered')
@@ -168,9 +167,6 @@ describe('jobs', () => {
     // Finished jobs can't be downloaded again.
     expect((await fetch(offer.payload_url, { headers: auth(creds) })).status).toBe(404)
 
-    const stats = (await api(server, 'GET', '/api/stats')).json
-    expect(stats.printed_total).toBe(1)
-    expect(stats.printed_cats).toBe(1)
     node.close()
   })
 
@@ -316,6 +312,24 @@ describe('fonts', () => {
     const form = new FormData()
     form.append('file', new Blob(['x']), 'evil.html')
     expect((await fetch(`${server.base}/api/fonts`, { method: 'POST', body: form })).status).toBe(400)
+  })
+})
+
+describe('stats', () => {
+  it('counts recorded prints by kind', async () => {
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'cat' })).status).toBe(204)
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'none' })).status).toBe(204)
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'printed_total = 0;--' })).status).toBe(400)
+    const stats = (await api(server, 'GET', '/api/stats')).json
+    expect(stats).toMatchObject({ printed_total: 2, printed_cats: 1, printed_without_image: 1, printed_dogs: 0 })
+  })
+})
+
+describe('web app config', () => {
+  it('serves /config.json in server mode', async () => {
+    const res = await api(server, 'GET', '/config.json')
+    expect(res.status).toBe(200)
+    expect(res.json.mode).toBe('server')
   })
 })
 

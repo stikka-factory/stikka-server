@@ -1,4 +1,15 @@
 # syntax=docker/dockerfile:1
+
+# The web app comes from stikka-mqtt, built for serving at / in server mode.
+FROM node:22-alpine AS web
+RUN apk add --no-cache git bash
+ARG FRONTEND_REPO=https://github.com/stikka-factory/stikka-mqtt
+ARG FRONTEND_REF=main
+WORKDIR /src
+RUN git clone --depth 1 --branch "$FRONTEND_REF" "$FRONTEND_REPO" .
+WORKDIR /src/frontend
+RUN npm ci && BASE_PATH=/ npm run build
+
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -9,9 +20,10 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production DATA_DIR=/data
+ENV NODE_ENV=production DATA_DIR=/data WEB_ROOT=/app/public
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=web /src/frontend/dist ./public
 COPY package.json ./
 COPY migrations ./migrations
 RUN mkdir -p /data && chown node:node /data
