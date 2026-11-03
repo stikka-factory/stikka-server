@@ -10,6 +10,7 @@ import { renderLabel, generateBarcodeCanvas, loadAllFonts, loadFont } from './ed
 import { renderPDFPageAsDataURL } from './pdf'
 import { saveCustomFont, saveTheme, applyTheme, type Theme } from './static-config'
 import * as api from './mqtt-api'
+import { isSerialSupported } from './serial-printer'
 import { marked } from 'marked'
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -1153,6 +1154,7 @@ export async function initApp(
   printerSel.addEventListener('change', () => {
     state.selectedPrinterIndex = parseInt((printerSel as HTMLSelectElement).value)
     updateMQTTStateHint()
+    updateLocalPrinterControls()
     schedulePreview()
   })
 
@@ -1177,11 +1179,81 @@ export async function initApp(
 
     renderPrinterOptions()
     updateMQTTStateHint()
+    updateLocalPrinterControls()
     schedulePreview()
   })
 
   window.addEventListener('beforeunload', () => printerSubscription(), { once: true })
   updateMQTTStateHint()
+
+  // ── Local printer (connected directly to this browser, via Web Serial) ──
+  const localNameInput = el('input', { type: 'text', value: 'Local printer' })
+  const localTypeSel = el('select', {},
+    el('option', { value: 'zpl' }, 'ZPL (Zebra)'),
+    el('option', { value: 'brother_ql' }, 'Brother QL'),
+    el('option', { value: 'seiko_slp' }, 'Seiko SLP'),
+  )
+  const localDpiInput = el('input', { type: 'number', value: '203', min: '1' })
+  const localWidthInput = el('input', { type: 'number', value: '50', step: '0.1', min: '1' })
+  const localLengthInput = el('input', { type: 'number', value: '25', step: '0.1', min: '0' })
+  const localConnectBtn = btn('Connect', 'btn btn-secondary', async () => {
+    localConnectBtn.disabled = true
+    try {
+      const printer = await api.addLocalSerialPrinter({
+        name: (localNameInput as HTMLInputElement).value.trim() || 'Local printer',
+        type: (localTypeSel as HTMLSelectElement).value,
+        dpi: parseInt((localDpiInput as HTMLInputElement).value, 10) || 203,
+        label: {
+          width: parseFloat((localWidthInput as HTMLInputElement).value) || 50,
+          length: parseFloat((localLengthInput as HTMLInputElement).value) || 0,
+          isRound: false,
+          verticalOffset: 0,
+          cut: false,
+        },
+      })
+      // addLocalSerialPrinter() already triggered the printerListeners
+      // notification (and with it, the subscribePrinters callback above,
+      // which re-populates state.printers but re-selects by matching the
+      // *previous* selection's name) -- so select the new printer explicitly.
+      const idx = state.printers.findIndex(p => p.index === printer.index)
+      if (idx >= 0) state.selectedPrinterIndex = idx
+      renderPrinterOptions()
+      updateMQTTStateHint()
+      schedulePreview()
+      localPanel.classList.add('hidden')
+      showStatus(`Connected to ${printer.name}.`, true)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      showStatus('Could not connect: ' + msg, false, 0)
+    } finally {
+      localConnectBtn.disabled = false
+    }
+  })
+  const localPanel = el('div', { class: 'local-printer-panel hidden' },
+    el('div', { class: 'select-row' }, el('label', {}, 'Name'), localNameInput),
+    el('div', { class: 'select-row' }, el('label', {}, 'Protocol'), localTypeSel),
+    el('div', { class: 'select-row' }, el('label', {}, 'DPI'), localDpiInput),
+    el('div', { class: 'select-row' }, el('label', {}, 'Label width (mm)'), localWidthInput),
+    el('div', { class: 'select-row' }, el('label', {}, 'Label length (mm, 0 = endless)'), localLengthInput),
+    localConnectBtn,
+  )
+  const connectLocalBtn = btn('+ Local printer', 'btn btn-secondary', () => {
+    if (!isSerialSupported()) {
+      showStatus("This browser can't connect to local printers (needs Chrome or Edge).", false, 0)
+      return
+    }
+    localPanel.classList.toggle('hidden')
+  })
+  const disconnectLocalBtn = btn('Disconnect', 'btn btn-secondary', async () => {
+    const printer = state.printers[state.selectedPrinterIndex]
+    if (!printer?.serialPort) return
+    await api.removeLocalSerialPrinter(printer.index)
+  })
+  function updateLocalPrinterControls(): void {
+    const printer = state.printers[state.selectedPrinterIndex]
+    disconnectLocalBtn.classList.toggle('hidden', !printer?.serialPort)
+  }
+  updateLocalPrinterControls()
 
   // ── Print / Download buttons ──
   const statusEl = el('div', { class: 'status-msg hidden' })
@@ -1276,9 +1348,12 @@ export async function initApp(
     // Printer row
     el('div', { class: 'printer-row' },
       printerSel,
+      connectLocalBtn,
+      disconnectLocalBtn,
       downloadBtn,
       printBtn,
     ),
+    localPanel,
     statusEl,
     mqttStateEl,
     el('hr', {}),
@@ -1311,7 +1386,7 @@ export async function initApp(
   appEl.append(
     el('div', { class: 'github-ribbon' },
       el('a', {
-        href: 'https://github.com/stikka-factory/stikka-mqtt',
+        href: api.getSourceRepoURL(),
         target: '_blank',
         rel: 'noopener noreferrer',
         'aria-label': 'Fork me on GitHub',
