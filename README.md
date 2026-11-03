@@ -31,11 +31,10 @@ Back up the `pg_data` and `app_data` volumes (`app_data` holds uploaded fonts), 
 
 ## Adding a printer
 
-1. Get a pairing code (the web app will have an **Add printer** button; until then):
+1. Get a pairing code -- the web app's **Add a Printer** section (ESP32 Flasher tab) does this with a button, or:
    ```bash
    curl -X POST https://$DOMAIN/api/pairing-codes \
-     -H "authorization: Bearer $ADMIN_TOKEN" -H 'content-type: application/json' \
-     -d '{"name": "front-desk"}'
+     -H 'content-type: application/json' -d '{"name": "front-desk"}'
    # {"code":"K7Q-4MZ","name":"front-desk","expires_at":"..."}
    ```
 2. Enter the server URL and the code in the node's setup page. Codes work once and expire after 15 minutes.
@@ -87,12 +86,12 @@ Open to anyone with the link (same as today's app):
 | GET | `/config.json` | Web app settings in server mode, from the `APP_*` env vars |
 | GET, POST | `/api/fonts` | List fonts / upload one (multipart, `file` and optional `name`); files served under `/uploads/fonts/` |
 | WS | `/api/ws` | Live updates: `snapshot`, `printer.updated`, `printer.removed`, `job.updated`, `stats.updated`, `fonts.updated` |
+| POST | `/api/pairing-codes` | `{name?}` → one-time code; pairing a printer is self-service, rate-limited |
 
-Admin (`Authorization: Bearer $ADMIN_TOKEN`):
+Admin (`Authorization: Bearer $ADMIN_TOKEN`), for managing an already-enrolled node:
 
 | Method | Path | |
 | --- | --- | --- |
-| POST | `/api/pairing-codes` | `{name?}` → one-time code |
 | PATCH | `/api/printers/:id` | `{name}`; pushed to the node |
 | DELETE | `/api/printers/:id` | Revoke |
 | PUT, DELETE | `/api/printers/:id/location` | Pin `{lat, lon}` by hand / go back to Wi-Fi location |

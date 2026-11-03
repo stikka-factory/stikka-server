@@ -43,6 +43,7 @@ import {
   fetchServerFonts,
   uploadServerFont,
   sendServerJob,
+  createServerPairingCode,
   type ServerPrinterEntry,
 } from './server-client'
 import { imageDataURLToQLRasterBase64, imageDataURLToSeikoRasterBase64, imageDataURLToZPL } from './zpl-image'
@@ -404,6 +405,23 @@ export function getSourceRepoURL(): string {
 export function getConnectionLabel(): string {
   if (transportMode === 'server') return `server ${getServerBaseURL()}`
   return `MQTT broker ${mqttRuntimeConfig?.brokerURL || '(unknown)'}`
+}
+
+// Pairing (and the ESP32 flasher tab's "get a pairing code" step) is a
+// stikka-server concept -- MQTT-mode nodes connect straight to the broker,
+// with no server-side enrollment step to pair into.
+export function isServerMode(): boolean {
+  return transportMode === 'server'
+}
+
+export function getServerURL(): string {
+  return getServerBaseURL()
+}
+
+// POST /api/pairing-codes needs no auth -- pairing a printer is meant to be
+// self-service from this flow, not an admin-only action.
+export async function createPairingCode(name?: string): Promise<{ code: string; expires_at: string }> {
+  return createServerPairingCode(name)
 }
 
 export async function fetchStats(): Promise<PrintStats> {

@@ -260,6 +260,17 @@ export async function uploadServerFont(name: string, file: File): Promise<FontIn
 // The server queues the job for up to 5 minutes if the printer is offline
 // and expires it after that, so this resolves once the job is accepted, not
 // once it has printed (same as publishing over MQTT did).
+// Self-service: anyone can request a pairing code (POST /api/pairing-codes
+// needs no auth, see stikka-server's routes/api.ts) to type into a new
+// node's own setup page alongside this server's address.
+export async function createServerPairingCode(name?: string): Promise<{ code: string; expires_at: string }> {
+  return request('/api/pairing-codes', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(name ? { name } : {}),
+  })
+}
+
 export async function sendServerJob(
   nodeId: string,
   payloadType: 'zpl' | 'image' | 'ql_raster' | 'seiko_raster',

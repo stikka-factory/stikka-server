@@ -1,5 +1,6 @@
-// Endpoints the web app talks to. Printing, fonts and stats stay open to
-// anyone with the link, as they are today; managing nodes needs ADMIN_TOKEN.
+// Endpoints the web app talks to. Printing, fonts, stats and pairing a new
+// printer stay open to anyone with the link, as they are today; managing an
+// already-enrolled node (rename, revoke, pin location) needs ADMIN_TOKEN.
 
 import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
@@ -83,7 +84,10 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
 
   app.get('/api/printers', async () => ({ printers: await hub.listPrinters() }))
 
-  app.post('/api/pairing-codes', { preHandler: requireAdmin }, async (req, reply) => {
+  // Open to anyone, not just admins: pairing a printer is meant to be
+  // self-service from the web app's "Add printer" flow. Rate-limited since
+  // each code occupies a slot for PAIRING_CODE_TTL_S either way.
+  app.post('/api/pairing-codes', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = PairingBody.safeParse(req.body ?? {})
     if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
     for (let attempt = 0; attempt < 5; attempt++) {

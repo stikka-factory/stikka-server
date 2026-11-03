@@ -20,10 +20,8 @@ afterEach(async () => {
 })
 
 describe('enrollment', () => {
-  it('needs the admin token to create a pairing code', async () => {
-    expect((await api(server, 'POST', '/api/pairing-codes', {})).status).toBe(401)
-    expect((await api(server, 'POST', '/api/pairing-codes', {}, 'wrong')).status).toBe(401)
-    const res = await api(server, 'POST', '/api/pairing-codes', { name: 'front-desk' }, ADMIN)
+  it('creates a pairing code without needing the admin token', async () => {
+    const res = await api(server, 'POST', '/api/pairing-codes', { name: 'front-desk' })
     expect(res.status).toBe(201)
     expect(res.json.code).toMatch(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/)
   })

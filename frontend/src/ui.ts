@@ -941,9 +941,53 @@ function buildESP32FlasherTab(): HTMLElement {
         el('code', {}, '1.2.3.4'),
       ),
     ),
+    ...(api.isServerMode() ? [buildPairingSection()] : []),
   )
 
   return root
+}
+
+// Anyone can request a pairing code -- POST /api/pairing-codes needs no
+// auth (see stikka-server's routes/api.ts) -- so pairing a new printer is
+// self-service: get a code here, then enter it (and the server address)
+// into the device's own setup page, reached via the fallback AP above.
+function buildPairingSection(): HTMLElement {
+  const nameInput = el('input', { type: 'text', placeholder: 'Name (optional, e.g. front-desk)' })
+  const statusEl = el('div', { class: 'status-msg hidden' })
+  const resultEl = el('div', { class: 'pairing-result hidden' })
+  const getCodeBtn = btn('Get pairing code', 'btn btn-secondary', async () => {
+    getCodeBtn.disabled = true
+    statusEl.classList.add('hidden')
+    try {
+      const { code, expires_at } = await api.createPairingCode(
+        (nameInput as HTMLInputElement).value.trim() || undefined,
+      )
+      const minutesLeft = Math.max(1, Math.round((new Date(expires_at).getTime() - Date.now()) / 60000))
+      resultEl.innerHTML = ''
+      resultEl.append(
+        el('div', { class: 'pairing-code' }, code),
+        el('p', {},
+          `Enter this code and the server address below into the device's setup page. Expires in about ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'}.`,
+        ),
+        el('p', {}, el('code', {}, api.getServerURL())),
+      )
+      resultEl.classList.remove('hidden')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      statusEl.textContent = 'Could not get a pairing code: ' + msg
+      statusEl.className = 'status-msg status-err'
+      statusEl.classList.remove('hidden')
+    } finally {
+      getCodeBtn.disabled = false
+    }
+  })
+  return section('Add a Printer',
+    el('p', {}, "Already flashed? Get a one-time code to pair it to this server."),
+    el('div', { class: 'select-row' }, el('label', {}, 'Name'), nameInput),
+    getCodeBtn,
+    statusEl,
+    resultEl,
+  )
 }
 
 // ── Build About tab ───────────────────────────────────────────────────────────

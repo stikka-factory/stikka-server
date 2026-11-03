@@ -89,6 +89,8 @@ html, body { height: 100% }
 .status-msg { padding: 0.4rem 0.75rem; margin-bottom: 0.5rem; white-space: pre-wrap; word-break: break-word }
 .hidden { display: none !important }
 
+.pairing-code { font-size: 2rem; font-weight: bold; letter-spacing: 0.1em; margin: 0.5rem 0 }
+
 /* ── Main content grid ───────────────────────────────────────────────────────── */
 .main-grid {
   display: grid;
