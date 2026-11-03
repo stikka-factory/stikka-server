@@ -130,11 +130,11 @@ export interface PrinterInfo {
   seikoDensity: number
   seikoSpeed: number
   // Present only for a printer connected directly to this browser over Web
-  // Serial (see serial-printer.ts) or WebUSB (see usb-printer.ts) --
-  // printing writes straight to the port/device instead of going through
+  // Serial (see serial-printer.ts) or QZ Tray (see qz-printer.ts) --
+  // printing writes straight to the port/printer instead of going through
   // a node/server relay. At most one of the two is ever set.
   serialPort?: SerialPort
-  usbPrinter?: import('./usb-printer').UsbPrinterHandle
+  qzPrinterName?: string
 }
 
 export interface FontInfo {
