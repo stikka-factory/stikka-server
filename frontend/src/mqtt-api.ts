@@ -391,6 +391,15 @@ export async function fetchRandomImage(kind: 'cat' | 'dog' | 'dino'): Promise<st
   return corsProxyImageURL(dinoURL)
 }
 
+// Which repo this build's source came from -- stikka-server vendors this
+// frontend and serves it in 'server' mode, so the GitHub ribbon should
+// point there rather than at stikka-mqtt (still correct for the GitHub
+// Pages / MQTT deploy, which is this same code running in 'mqtt' mode).
+export function getSourceRepoURL(): string {
+  if (transportMode === 'server') return 'https://github.com/stikka-factory/stikka-server'
+  return 'https://github.com/stikka-factory/stikka-mqtt'
+}
+
 // What the About tab shows the app is connected to.
 export function getConnectionLabel(): string {
   if (transportMode === 'server') return `server ${getServerBaseURL()}`

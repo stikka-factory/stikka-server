@@ -1311,7 +1311,7 @@ export async function initApp(
   appEl.append(
     el('div', { class: 'github-ribbon' },
       el('a', {
-        href: 'https://github.com/stikka-factory/stikka-mqtt',
+        href: api.getSourceRepoURL(),
         target: '_blank',
         rel: 'noopener noreferrer',
         'aria-label': 'Fork me on GitHub',
