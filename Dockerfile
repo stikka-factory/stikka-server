@@ -6,6 +6,12 @@
 FROM node:22 AS web
 ARG FRONTEND_REPO=https://github.com/stikka-factory/stikka-mqtt
 ARG FRONTEND_REF=main
+# Busts the cache when $FRONTEND_REF moves: ADD revalidates against the URL
+# on every build, unlike RUN (cached on instruction text alone, regardless
+# of what git clone actually fetches) -- without this, a cache hit here
+# silently keeps serving whatever frontend commit was checked out the
+# first time this layer ever built, forever.
+ADD ${FRONTEND_REPO}/commits/${FRONTEND_REF}.atom /tmp/frontend-head.atom
 WORKDIR /src
 RUN git clone --depth 1 --branch "$FRONTEND_REF" "$FRONTEND_REPO" .
 WORKDIR /src/frontend
