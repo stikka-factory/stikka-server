@@ -11,6 +11,7 @@ import { renderPDFPageAsDataURL } from './pdf'
 import { saveCustomFont, saveTheme, applyTheme, type Theme } from './static-config'
 import * as api from './mqtt-api'
 import { isSerialSupported } from './serial-printer'
+import { isUsbSupported, defaultUsbVendorId } from './usb-printer'
 import { marked } from 'marked'
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -154,6 +155,14 @@ function btn(label: string, cls: string, onClick: () => void): HTMLButtonElement
   const b = el('button', { class: cls }, label)
   b.addEventListener('click', onClick)
   return b
+}
+
+// Accepts "0x0A5F", "0A5F" or "" (-> undefined, so the caller's default applies).
+function parseVendorId(raw: string): number | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const n = parseInt(trimmed.replace(/^0x/i, ''), 16)
+  return Number.isNaN(n) ? undefined : n
 }
 
 // ── Image source management ──────────────────────────────────────────────────
@@ -1186,20 +1195,32 @@ export async function initApp(
   window.addEventListener('beforeunload', () => printerSubscription(), { once: true })
   updateMQTTStateHint()
 
-  // ── Local printer (connected directly to this browser, via Web Serial) ──
+  // ── Local printer (connected directly to this browser, via Web Serial or
+  // WebUSB -- Serial covers printers that show up as a virtual COM port;
+  // USB covers the ones that show up as a plain USB device instead) ──
   const localNameInput = el('input', { type: 'text', value: 'Local printer' })
   const localTypeSel = el('select', {},
     el('option', { value: 'zpl' }, 'ZPL (Zebra)'),
     el('option', { value: 'brother_ql' }, 'Brother QL'),
     el('option', { value: 'seiko_slp' }, 'Seiko SLP'),
   )
+  const localConnSel = el('select', {},
+    el('option', { value: 'serial' }, 'Serial (virtual COM port)'),
+    el('option', { value: 'usb' }, "USB (if it doesn't show up as Serial)"),
+  )
+  const localVendorIdInput = el('input', { type: 'text', placeholder: 'auto (e.g. 0x0A5F)' })
+  const localVendorIdRow = el('div', { class: 'select-row' }, el('label', {}, 'USB vendor ID (hex, optional)'), localVendorIdInput)
+  localVendorIdRow.classList.add('hidden')
+  localConnSel.addEventListener('change', () => {
+    localVendorIdRow.classList.toggle('hidden', (localConnSel as HTMLSelectElement).value !== 'usb')
+  })
   const localDpiInput = el('input', { type: 'number', value: '203', min: '1' })
   const localWidthInput = el('input', { type: 'number', value: '50', step: '0.1', min: '1' })
   const localLengthInput = el('input', { type: 'number', value: '25', step: '0.1', min: '0' })
   const localConnectBtn = btn('Connect', 'btn btn-secondary', async () => {
     localConnectBtn.disabled = true
     try {
-      const printer = await api.addLocalSerialPrinter({
+      const printerConfig = {
         name: (localNameInput as HTMLInputElement).value.trim() || 'Local printer',
         type: (localTypeSel as HTMLSelectElement).value,
         dpi: parseInt((localDpiInput as HTMLInputElement).value, 10) || 203,
@@ -1210,8 +1231,15 @@ export async function initApp(
           verticalOffset: 0,
           cut: false,
         },
-      })
-      // addLocalSerialPrinter() already triggered the printerListeners
+      }
+      const connType = (localConnSel as HTMLSelectElement).value
+      const printer = connType === 'usb'
+        ? await api.addLocalUsbPrinter(
+            printerConfig,
+            parseVendorId((localVendorIdInput as HTMLInputElement).value) ?? defaultUsbVendorId(printerConfig.type),
+          )
+        : await api.addLocalSerialPrinter(printerConfig)
+      // addLocal*Printer() already triggered the printerListeners
       // notification (and with it, the subscribePrinters callback above,
       // which re-populates state.printers but re-selects by matching the
       // *previous* selection's name) -- so select the new printer explicitly.
@@ -1232,13 +1260,15 @@ export async function initApp(
   const localPanel = el('div', { class: 'local-printer-panel hidden' },
     el('div', { class: 'select-row' }, el('label', {}, 'Name'), localNameInput),
     el('div', { class: 'select-row' }, el('label', {}, 'Protocol'), localTypeSel),
+    el('div', { class: 'select-row' }, el('label', {}, 'Connection'), localConnSel),
+    localVendorIdRow,
     el('div', { class: 'select-row' }, el('label', {}, 'DPI'), localDpiInput),
     el('div', { class: 'select-row' }, el('label', {}, 'Label width (mm)'), localWidthInput),
     el('div', { class: 'select-row' }, el('label', {}, 'Label length (mm, 0 = endless)'), localLengthInput),
     localConnectBtn,
   )
   const connectLocalBtn = btn('+ Local printer', 'btn btn-secondary', () => {
-    if (!isSerialSupported()) {
+    if (!isSerialSupported() && !isUsbSupported()) {
       showStatus("This browser can't connect to local printers (needs Chrome or Edge).", false, 0)
       return
     }
@@ -1247,7 +1277,7 @@ export async function initApp(
   const disconnectLocalBtn = btn('Disconnect', 'btn btn-secondary', async () => {
     const printer = state.printers[state.selectedPrinterIndex]
     if (!printer?.serialPort) return
-    await api.removeLocalSerialPrinter(printer.index)
+    await api.removeLocalPrinter(printer.index)
   })
   function updateLocalPrinterControls(): void {
     const printer = state.printers[state.selectedPrinterIndex]

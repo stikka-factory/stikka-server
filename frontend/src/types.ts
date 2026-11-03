@@ -130,9 +130,11 @@ export interface PrinterInfo {
   seikoDensity: number
   seikoSpeed: number
   // Present only for a printer connected directly to this browser over Web
-  // Serial (see serial-printer.ts) -- printing writes straight to the port
-  // instead of going through a node/server relay.
+  // Serial (see serial-printer.ts) or WebUSB (see usb-printer.ts) --
+  // printing writes straight to the port/device instead of going through
+  // a node/server relay. At most one of the two is ever set.
   serialPort?: SerialPort
+  usbPrinter?: import('./usb-printer').UsbPrinterHandle
 }
 
 export interface FontInfo {

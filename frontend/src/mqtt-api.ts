@@ -47,6 +47,7 @@ import {
 } from './server-client'
 import { imageDataURLToQLRasterBase64, imageDataURLToSeikoRasterBase64, imageDataURLToZPL } from './zpl-image'
 import { requestSerialPort, closeSerialPort, writeSerialBytes, base64ToBytes } from './serial-printer'
+import { requestUsbPrinter, closeUsbPrinter, writeUsbBytes } from './usb-printer'
 import readmeMarkdown from '../README.md?raw'
 
 let fallbackPrinters: PrinterInfo[] = []
@@ -83,12 +84,12 @@ function notifyPrinterListeners(): void {
   for (const listener of printerListeners) listener()
 }
 
-// Printers connected directly to this browser over Web Serial (see
-// serial-printer.ts) rather than discovered via MQTT/Supabase/the server.
-// Kept separate from cachedPrinterEntries so a server/Supabase push doesn't
-// wipe them out, and merged into the list in currentPrinters(). Indexed
-// well above any realistic server/Supabase printer count so pickPrinter()'s
-// by-.index fallback never collides with one.
+// Printers connected directly to this browser over Web Serial or WebUSB
+// (see serial-printer.ts / usb-printer.ts) rather than discovered via
+// MQTT/Supabase/the server. Kept separate from cachedPrinterEntries so a
+// server/Supabase push doesn't wipe them out, and merged into the list in
+// currentPrinters(). Indexed well above any realistic server/Supabase
+// printer count so pickPrinter()'s by-.index fallback never collides.
 const LOCAL_INDEX_BASE = 1_000_000
 let localPrinterCounter = 0
 const localPrinterEntries: PrinterInfo[] = []
@@ -100,9 +101,8 @@ export interface LocalPrinterConfig {
   label: PrinterInfo['label']
 }
 
-export async function addLocalSerialPrinter(config: LocalPrinterConfig): Promise<PrinterInfo> {
-  const port = await requestSerialPort()
-  const printer: PrinterInfo = {
+function makeLocalPrinter(config: LocalPrinterConfig): PrinterInfo {
+  return {
     index: LOCAL_INDEX_BASE + localPrinterCounter++,
     name: config.name,
     serial: 'local',
@@ -119,19 +119,32 @@ export async function addLocalSerialPrinter(config: LocalPrinterConfig): Promise
     seikoMaxDots: 0,
     seikoDensity: 0,
     seikoSpeed: 0,
-    serialPort: port,
   }
+}
+
+export async function addLocalSerialPrinter(config: LocalPrinterConfig): Promise<PrinterInfo> {
+  const printer = makeLocalPrinter(config)
+  printer.serialPort = await requestSerialPort()
   localPrinterEntries.push(printer)
   notifyPrinterListeners()
   return printer
 }
 
-export async function removeLocalSerialPrinter(printerIndex: number): Promise<void> {
+export async function addLocalUsbPrinter(config: LocalPrinterConfig, vendorId?: number): Promise<PrinterInfo> {
+  const printer = makeLocalPrinter(config)
+  printer.usbPrinter = await requestUsbPrinter(vendorId)
+  localPrinterEntries.push(printer)
+  notifyPrinterListeners()
+  return printer
+}
+
+export async function removeLocalPrinter(printerIndex: number): Promise<void> {
   const i = localPrinterEntries.findIndex(p => p.index === printerIndex)
   if (i < 0) return
   const [printer] = localPrinterEntries.splice(i, 1)
   notifyPrinterListeners()
-  await closeSerialPort(printer.serialPort!)
+  if (printer.serialPort) await closeSerialPort(printer.serialPort)
+  else if (printer.usbPrinter) await closeUsbPrinter(printer.usbPrinter)
 }
 let printerRefreshIntervalId: number | null = null
 
@@ -274,27 +287,35 @@ function serverNodeId(printer: PrinterInfo): string {
   return printer.nodeId
 }
 
+async function sendLocalBytes(printer: PrinterInfo, data: Uint8Array): Promise<boolean> {
+  if (printer.serialPort) { await writeSerialBytes(printer.serialPort, data); return true }
+  if (printer.usbPrinter) { await writeUsbBytes(printer.usbPrinter, data); return true }
+  return false
+}
+
 async function sendZPL(printer: PrinterInfo, zpl: string): Promise<void> {
   logZPLBeforeSend(printer.name, zpl)
-  if (printer.serialPort) return writeSerialBytes(printer.serialPort, new TextEncoder().encode(zpl))
+  if (await sendLocalBytes(printer, new TextEncoder().encode(zpl))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'zpl', 'utf8', zpl)
   return publishZPLCommand(printer.name, zpl)
 }
 
 async function sendQLRaster(printer: PrinterInfo, base64: string): Promise<void> {
-  if (printer.serialPort) return writeSerialBytes(printer.serialPort, base64ToBytes(base64))
+  if (await sendLocalBytes(printer, base64ToBytes(base64))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'ql_raster', 'base64_bytes', base64)
   return publishQLRasterCommand(printer.name, base64)
 }
 
 async function sendSeikoRaster(printer: PrinterInfo, base64: string): Promise<void> {
-  if (printer.serialPort) return writeSerialBytes(printer.serialPort, base64ToBytes(base64))
+  if (await sendLocalBytes(printer, base64ToBytes(base64))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'seiko_raster', 'base64_bytes', base64)
   return publishSeikoRasterCommand(printer.name, base64)
 }
 
 async function sendImage(printer: PrinterInfo, imageDataURL: string): Promise<void> {
-  if (printer.serialPort) throw new Error('Local printers need a specific type (ZPL/Brother QL/Seiko SLP), not a generic image')
+  if (printer.serialPort || printer.usbPrinter) {
+    throw new Error('Local printers need a specific type (ZPL/Brother QL/Seiko SLP), not a generic image')
+  }
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'image', 'data_url', imageDataURL)
   return publishImageCommand(printer.name, imageDataURL)
 }
@@ -525,9 +546,10 @@ export interface PrinterMeta {
 }
 
 export function getPrinterMetaByIndex(printerIndex: number): PrinterMeta | null {
-  // A local serial printer is "online" by definition -- the port is only
-  // ever in the list while it's open (see removeLocalSerialPrinter()).
-  if (currentPrinters()[printerIndex]?.serialPort) {
+  // A local printer is "online" by definition -- it's only ever in the
+  // list while its port/device is open (see removeLocalPrinter()).
+  const local = currentPrinters()[printerIndex]
+  if (local?.serialPort || local?.usbPrinter) {
     return { online: true, busy: false, lastError: null, roll: 'ok' }
   }
   const entry = cachedPrinterEntries[printerIndex]
