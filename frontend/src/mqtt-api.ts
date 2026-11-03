@@ -46,7 +46,7 @@ import {
   type ServerPrinterEntry,
 } from './server-client'
 import { imageDataURLToQLRasterBase64, imageDataURLToSeikoRasterBase64, imageDataURLToZPL } from './zpl-image'
-import readmeMarkdown from '../../README.md?raw'
+import readmeMarkdown from '../README.md?raw'
 
 let fallbackPrinters: PrinterInfo[] = []
 let fallbackAppInfo: AppInfo | null = null

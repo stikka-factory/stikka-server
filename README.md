@@ -25,7 +25,7 @@ docker compose up -d
 
 Caddy fetches a Let's Encrypt certificate for `DOMAIN` on first start. The app runs database migrations itself on startup.
 
-The image includes the web app, built from [stikka-mqtt](https://github.com/stikka-factory/stikka-mqtt) (`FRONTEND_REF` build arg, default `main`) and served at `/`. Its settings come from the `APP_*` variables in `.env`.
+The image includes the web app (source vendored at `frontend/`, originally from [stikka-mqtt](https://github.com/stikka-factory/stikka-mqtt)) and serves it at `/`. Its settings come from the `APP_*` variables in `.env`.
 
 Back up the `pg_data` and `app_data` volumes (`app_data` holds uploaded fonts), e.g. a nightly `docker compose exec postgres pg_dump -U stikka stikka`.
 

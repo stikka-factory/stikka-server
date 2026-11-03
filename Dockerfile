@@ -1,19 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# The web app comes from stikka-mqtt, built for serving at / in server mode.
-# Full Debian image: it already has git, bash and the GNU find that
-# stikka-mqtt's generate-fonts-index.sh needs (busybox find lacks -printf).
+# The web app's source lives in frontend/ (vendored from stikka-mqtt as a
+# git subtree). Full Debian image: it already has bash and the GNU find
+# that scripts/generate-fonts-index.sh needs (busybox find lacks -printf).
 FROM node:22 AS web
-ARG FRONTEND_REPO=https://github.com/stikka-factory/stikka-mqtt
-ARG FRONTEND_REF=main
-# Busts the cache when $FRONTEND_REF moves: ADD revalidates against the URL
-# on every build, unlike RUN (cached on instruction text alone, regardless
-# of what git clone actually fetches) -- without this, a cache hit here
-# silently keeps serving whatever frontend commit was checked out the
-# first time this layer ever built, forever.
-ADD ${FRONTEND_REPO}/commits/${FRONTEND_REF}.atom /tmp/frontend-head.atom
 WORKDIR /src
-RUN git clone --depth 1 --branch "$FRONTEND_REF" "$FRONTEND_REPO" .
+COPY scripts/generate-fonts-index.sh ./scripts/generate-fonts-index.sh
+COPY frontend ./frontend
 WORKDIR /src/frontend
 RUN npm ci && BASE_PATH=/ npm run build
 
