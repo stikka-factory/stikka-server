@@ -31,10 +31,6 @@
   <body>
     <div id="app"></div>
     <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
-    <!-- QZ Tray's own connector script (see qz-printer.ts) -- vendored rather
-         than pulled from a CDN, since it mediates printer access over a local
-         WebSocket and shouldn't depend on a third party at runtime. -->
-    <script src="/qz-tray.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

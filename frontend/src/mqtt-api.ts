@@ -46,8 +46,6 @@ import {
   type ServerPrinterEntry,
 } from './server-client'
 import { imageDataURLToQLRasterBase64, imageDataURLToSeikoRasterBase64, imageDataURLToZPL } from './zpl-image'
-import { requestSerialPort, closeSerialPort, writeSerialBytes, base64ToBytes } from './serial-printer'
-import { printQzRaw } from './qz-printer'
 import readmeMarkdown from '../README.md?raw'
 
 let fallbackPrinters: PrinterInfo[] = []
@@ -79,74 +77,6 @@ const statsListeners = new Set<() => void>()
 
 let cachedPrinterEntries: Array<SupabasePrinterEntry | ServerPrinterEntry> = []
 const printerListeners = new Set<() => void>()
-
-function notifyPrinterListeners(): void {
-  for (const listener of printerListeners) listener()
-}
-
-// Printers connected directly to this browser over Web Serial or QZ Tray
-// (see serial-printer.ts / qz-printer.ts) rather than discovered via
-// MQTT/Supabase/the server. Kept separate from cachedPrinterEntries so a
-// server/Supabase push doesn't wipe them out, and merged into the list in
-// currentPrinters(). Indexed well above any realistic server/Supabase
-// printer count so pickPrinter()'s by-.index fallback never collides.
-const LOCAL_INDEX_BASE = 1_000_000
-let localPrinterCounter = 0
-const localPrinterEntries: PrinterInfo[] = []
-
-export interface LocalPrinterConfig {
-  name: string
-  type: string
-  dpi: number
-  label: PrinterInfo['label']
-}
-
-function makeLocalPrinter(config: LocalPrinterConfig): PrinterInfo {
-  return {
-    index: LOCAL_INDEX_BASE + localPrinterCounter++,
-    name: config.name,
-    serial: 'local',
-    location: '',
-    type: config.type,
-    dpi: config.dpi,
-    label: config.label,
-    zplCompressionSupported: false,
-    qlPrintheadPx: 0,
-    qlInvalidateBytes: 0,
-    qlAutoCut: false,
-    qlFeedMarginDots: 0,
-    qlRightMarginDots: 0,
-    seikoMaxDots: 0,
-    seikoDensity: 0,
-    seikoSpeed: 0,
-  }
-}
-
-export async function addLocalSerialPrinter(config: LocalPrinterConfig): Promise<PrinterInfo> {
-  const printer = makeLocalPrinter(config)
-  printer.serialPort = await requestSerialPort()
-  localPrinterEntries.push(printer)
-  notifyPrinterListeners()
-  return printer
-}
-
-// No "request a device" step like Serial has -- qzPrinterName comes from the
-// UI's dropdown, itself populated by listQzPrinters() (see qz-printer.ts).
-export function addLocalQzPrinter(config: LocalPrinterConfig, qzPrinterName: string): PrinterInfo {
-  const printer = makeLocalPrinter(config)
-  printer.qzPrinterName = qzPrinterName
-  localPrinterEntries.push(printer)
-  notifyPrinterListeners()
-  return printer
-}
-
-export async function removeLocalPrinter(printerIndex: number): Promise<void> {
-  const i = localPrinterEntries.findIndex(p => p.index === printerIndex)
-  if (i < 0) return
-  const [printer] = localPrinterEntries.splice(i, 1)
-  notifyPrinterListeners()
-  if (printer.serialPort) await closeSerialPort(printer.serialPort)
-}
 let printerRefreshIntervalId: number | null = null
 
 // Age-based staleness (fetchSupabasePrinters()'s last_seen cutoff) can flip
@@ -204,7 +134,7 @@ export async function initTransport(config: StaticModeConfig): Promise<void> {
     await initServerTransport(config.server?.url ?? '')
     const syncPrinters = () => {
       cachedPrinterEntries = getServerPrinterEntries()
-      notifyPrinterListeners()
+      for (const listener of printerListeners) listener()
     }
     const syncStats = () => {
       cachedStats = getCachedServerStats() ?? cachedStats
@@ -256,7 +186,7 @@ async function refreshPrinters(): Promise<void> {
   } catch (e) {
     console.warn('Could not fetch printers from Supabase:', e)
   }
-  notifyPrinterListeners()
+  for (const listener of printerListeners) listener()
 }
 
 async function refreshStats(): Promise<void> {
@@ -269,10 +199,8 @@ async function refreshStats(): Promise<void> {
 }
 
 function currentPrinters(): PrinterInfo[] {
-  const remote = cachedPrinterEntries.length > 0
-    ? cachedPrinterEntries.map(e => e.printer)
-    : (transportMode === 'server' ? [] : fallbackPrinters)
-  return [...remote, ...localPrinterEntries]
+  if (cachedPrinterEntries.length > 0) return cachedPrinterEntries.map(e => e.printer)
+  return transportMode === 'server' ? [] : fallbackPrinters
 }
 
 function pickPrinter(printerIndex: number): PrinterInfo {
@@ -288,44 +216,23 @@ function serverNodeId(printer: PrinterInfo): string {
   return printer.nodeId
 }
 
-async function sendLocalBytes(printer: PrinterInfo, data: Uint8Array): Promise<boolean> {
-  if (printer.serialPort) { await writeSerialBytes(printer.serialPort, data); return true }
-  return false
-}
-
-// QZ Tray takes the ZPL text / base64 raster directly (no byte decode step,
-// unlike Serial) -- it hands the string straight to the printer's driver.
-async function sendLocalRaw(printer: PrinterInfo, data: string, flavor: 'plain' | 'base64'): Promise<boolean> {
-  if (printer.qzPrinterName) { await printQzRaw(printer.qzPrinterName, data, flavor); return true }
-  return false
-}
-
 async function sendZPL(printer: PrinterInfo, zpl: string): Promise<void> {
   logZPLBeforeSend(printer.name, zpl)
-  if (await sendLocalRaw(printer, zpl, 'plain')) return
-  if (await sendLocalBytes(printer, new TextEncoder().encode(zpl))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'zpl', 'utf8', zpl)
   return publishZPLCommand(printer.name, zpl)
 }
 
 async function sendQLRaster(printer: PrinterInfo, base64: string): Promise<void> {
-  if (await sendLocalRaw(printer, base64, 'base64')) return
-  if (await sendLocalBytes(printer, base64ToBytes(base64))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'ql_raster', 'base64_bytes', base64)
   return publishQLRasterCommand(printer.name, base64)
 }
 
 async function sendSeikoRaster(printer: PrinterInfo, base64: string): Promise<void> {
-  if (await sendLocalRaw(printer, base64, 'base64')) return
-  if (await sendLocalBytes(printer, base64ToBytes(base64))) return
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'seiko_raster', 'base64_bytes', base64)
   return publishSeikoRasterCommand(printer.name, base64)
 }
 
 async function sendImage(printer: PrinterInfo, imageDataURL: string): Promise<void> {
-  if (printer.serialPort || printer.qzPrinterName) {
-    throw new Error('Local printers need a specific type (ZPL/Brother QL/Seiko SLP), not a generic image')
-  }
   if (transportMode === 'server') return sendServerJob(serverNodeId(printer), 'image', 'data_url', imageDataURL)
   return publishImageCommand(printer.name, imageDataURL)
 }
@@ -484,15 +391,6 @@ export async function fetchRandomImage(kind: 'cat' | 'dog' | 'dino'): Promise<st
   return corsProxyImageURL(dinoURL)
 }
 
-// Which repo this build's source came from -- stikka-server vendors this
-// frontend and serves it in 'server' mode, so the GitHub ribbon should
-// point there rather than at stikka-mqtt (still correct for the GitHub
-// Pages / MQTT deploy, which is this same code running in 'mqtt' mode).
-export function getSourceRepoURL(): string {
-  if (transportMode === 'server') return 'https://github.com/stikka-factory/stikka-server'
-  return 'https://github.com/stikka-factory/stikka-mqtt'
-}
-
 // What the About tab shows the app is connected to.
 export function getConnectionLabel(): string {
   if (transportMode === 'server') return `server ${getServerBaseURL()}`
@@ -556,12 +454,6 @@ export interface PrinterMeta {
 }
 
 export function getPrinterMetaByIndex(printerIndex: number): PrinterMeta | null {
-  // A local printer is "online" by definition -- it's only ever in the
-  // list while its port/device is open (see removeLocalPrinter()).
-  const local = currentPrinters()[printerIndex]
-  if (local?.serialPort || local?.qzPrinterName) {
-    return { online: true, busy: false, lastError: null, roll: 'ok' }
-  }
   const entry = cachedPrinterEntries[printerIndex]
   if (!entry) return null
   return { online: entry.online, busy: entry.busy, lastError: entry.lastError, roll: 'roll' in entry ? entry.roll : 'ok' }

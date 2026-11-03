@@ -129,12 +129,6 @@ export interface PrinterInfo {
   seikoMaxDots: number
   seikoDensity: number
   seikoSpeed: number
-  // Present only for a printer connected directly to this browser over Web
-  // Serial (see serial-printer.ts) or QZ Tray (see qz-printer.ts) --
-  // printing writes straight to the port/printer instead of going through
-  // a node/server relay. At most one of the two is ever set.
-  serialPort?: SerialPort
-  qzPrinterName?: string
 }
 
 export interface FontInfo {

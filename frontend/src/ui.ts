@@ -10,8 +10,6 @@ import { renderLabel, generateBarcodeCanvas, loadAllFonts, loadFont } from './ed
 import { renderPDFPageAsDataURL } from './pdf'
 import { saveCustomFont, saveTheme, applyTheme, type Theme } from './static-config'
 import * as api from './mqtt-api'
-import { isSerialSupported } from './serial-printer'
-import { isQzAvailable, connectQz, listQzPrinters } from './qz-printer'
 import { marked } from 'marked'
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -1155,7 +1153,6 @@ export async function initApp(
   printerSel.addEventListener('change', () => {
     state.selectedPrinterIndex = parseInt((printerSel as HTMLSelectElement).value)
     updateMQTTStateHint()
-    updateLocalPrinterControls()
     schedulePreview()
   })
 
@@ -1180,129 +1177,11 @@ export async function initApp(
 
     renderPrinterOptions()
     updateMQTTStateHint()
-    updateLocalPrinterControls()
     schedulePreview()
   })
 
   window.addEventListener('beforeunload', () => printerSubscription(), { once: true })
   updateMQTTStateHint()
-
-  // ── Local printer (connected directly to this browser, via Web Serial or
-  // QZ Tray -- Serial covers printers that show up as a virtual COM port
-  // with no extra install; QZ Tray covers the rest, via a local companion
-  // app the visitor installs once, going through the printer's existing OS
-  // driver instead of fighting it the way WebUSB would) ──
-  const localNameInput = el('input', { type: 'text', value: 'Local printer' })
-  const localTypeSel = el('select', {},
-    el('option', { value: 'zpl' }, 'ZPL (Zebra)'),
-    el('option', { value: 'brother_ql' }, 'Brother QL'),
-    el('option', { value: 'seiko_slp' }, 'Seiko SLP'),
-  )
-  const localConnSel = el('select', {},
-    el('option', { value: 'serial' }, 'Serial (virtual COM port)'),
-    el('option', { value: 'qz' }, "QZ Tray (if it doesn't show up as Serial)"),
-  )
-  const localQzPrinterSel = el('select', {})
-  const localQzRow = el('div', { class: 'select-row' }, el('label', {}, 'QZ Tray printer'), localQzPrinterSel)
-  localQzRow.classList.add('hidden')
-
-  async function refreshQzPrinters(): Promise<void> {
-    localQzPrinterSel.innerHTML = ''
-    localQzPrinterSel.append(el('option', { value: '' }, 'Connecting to QZ Tray...'))
-    try {
-      await connectQz()
-      const names = await listQzPrinters()
-      localQzPrinterSel.innerHTML = ''
-      if (!names.length) {
-        localQzPrinterSel.append(el('option', { value: '' }, '(no printers found)'))
-        return
-      }
-      for (const name of names) localQzPrinterSel.append(el('option', { value: name }, name))
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      localQzPrinterSel.innerHTML = ''
-      localQzPrinterSel.append(el('option', { value: '' }, 'Error -- see status message'))
-      showStatus(msg, false, 0)
-    }
-  }
-
-  localConnSel.addEventListener('change', () => {
-    const isQz = (localConnSel as HTMLSelectElement).value === 'qz'
-    localQzRow.classList.toggle('hidden', !isQz)
-    if (isQz) void refreshQzPrinters()
-  })
-  const localDpiInput = el('input', { type: 'number', value: '203', min: '1' })
-  const localWidthInput = el('input', { type: 'number', value: '50', step: '0.1', min: '1' })
-  const localLengthInput = el('input', { type: 'number', value: '25', step: '0.1', min: '0' })
-  const localConnectBtn = btn('Connect', 'btn btn-secondary', async () => {
-    localConnectBtn.disabled = true
-    try {
-      const printerConfig = {
-        name: (localNameInput as HTMLInputElement).value.trim() || 'Local printer',
-        type: (localTypeSel as HTMLSelectElement).value,
-        dpi: parseInt((localDpiInput as HTMLInputElement).value, 10) || 203,
-        label: {
-          width: parseFloat((localWidthInput as HTMLInputElement).value) || 50,
-          length: parseFloat((localLengthInput as HTMLInputElement).value) || 0,
-          isRound: false,
-          verticalOffset: 0,
-          cut: false,
-        },
-      }
-      const connType = (localConnSel as HTMLSelectElement).value
-      let printer: PrinterInfo
-      if (connType === 'qz') {
-        const qzPrinterName = (localQzPrinterSel as HTMLSelectElement).value
-        if (!qzPrinterName) throw new Error('Pick a printer from the QZ Tray list first.')
-        printer = api.addLocalQzPrinter(printerConfig, qzPrinterName)
-      } else {
-        printer = await api.addLocalSerialPrinter(printerConfig)
-      }
-      // addLocal*Printer() already triggered the printerListeners
-      // notification (and with it, the subscribePrinters callback above,
-      // which re-populates state.printers but re-selects by matching the
-      // *previous* selection's name) -- so select the new printer explicitly.
-      const idx = state.printers.findIndex(p => p.index === printer.index)
-      if (idx >= 0) state.selectedPrinterIndex = idx
-      renderPrinterOptions()
-      updateMQTTStateHint()
-      schedulePreview()
-      localPanel.classList.add('hidden')
-      showStatus(`Connected to ${printer.name}.`, true)
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      showStatus('Could not connect: ' + msg, false, 0)
-    } finally {
-      localConnectBtn.disabled = false
-    }
-  })
-  const localPanel = el('div', { class: 'local-printer-panel hidden' },
-    el('div', { class: 'select-row' }, el('label', {}, 'Name'), localNameInput),
-    el('div', { class: 'select-row' }, el('label', {}, 'Protocol'), localTypeSel),
-    el('div', { class: 'select-row' }, el('label', {}, 'Connection'), localConnSel),
-    localQzRow,
-    el('div', { class: 'select-row' }, el('label', {}, 'DPI'), localDpiInput),
-    el('div', { class: 'select-row' }, el('label', {}, 'Label width (mm)'), localWidthInput),
-    el('div', { class: 'select-row' }, el('label', {}, 'Label length (mm, 0 = endless)'), localLengthInput),
-    localConnectBtn,
-  )
-  const connectLocalBtn = btn('+ Local printer', 'btn btn-secondary', () => {
-    if (!isSerialSupported() && !isQzAvailable()) {
-      showStatus("This browser can't connect to local printers (needs Chrome or Edge).", false, 0)
-      return
-    }
-    localPanel.classList.toggle('hidden')
-  })
-  const disconnectLocalBtn = btn('Disconnect', 'btn btn-secondary', async () => {
-    const printer = state.printers[state.selectedPrinterIndex]
-    if (!printer?.serialPort) return
-    await api.removeLocalPrinter(printer.index)
-  })
-  function updateLocalPrinterControls(): void {
-    const printer = state.printers[state.selectedPrinterIndex]
-    disconnectLocalBtn.classList.toggle('hidden', !printer?.serialPort)
-  }
-  updateLocalPrinterControls()
 
   // ── Print / Download buttons ──
   const statusEl = el('div', { class: 'status-msg hidden' })
@@ -1397,12 +1276,9 @@ export async function initApp(
     // Printer row
     el('div', { class: 'printer-row' },
       printerSel,
-      connectLocalBtn,
-      disconnectLocalBtn,
       downloadBtn,
       printBtn,
     ),
-    localPanel,
     statusEl,
     mqttStateEl,
     el('hr', {}),
@@ -1435,7 +1311,7 @@ export async function initApp(
   appEl.append(
     el('div', { class: 'github-ribbon' },
       el('a', {
-        href: api.getSourceRepoURL(),
+        href: 'https://github.com/stikka-factory/stikka-mqtt',
         target: '_blank',
         rel: 'noopener noreferrer',
         'aria-label': 'Fork me on GitHub',
