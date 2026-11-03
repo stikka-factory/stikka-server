@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-08-29T21:35:37Z",
+  "source": "stikka-firmware",
+  "environments": [
+    {
+      "env": "esp32-s3-devkitc-1",
+      "basePath": "./esp32-s3-devkitc-1",
+      "chipFamily": "ESP32-S3",
+      "files": {
+        "firmware": "firmware.bin",
+        "bootloader": "bootloader.bin",
+        "partitions": "partitions.bin",
+        "boot_app0": "boot_app0.bin"
+      },
+      "flashPlan": "flash.json",
+      "manifest": "manifest.json"
+    }
+  ]
+}
