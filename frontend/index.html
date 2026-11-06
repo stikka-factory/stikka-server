@@ -8,7 +8,8 @@
       (function () {
         var stored = null
         try { stored = window.localStorage.getItem('stikka_theme') } catch (e) {}
-        var theme = stored === 'light' || stored === 'dark' || stored === 'haxor'
+        var themes = ['light', 'dark', 'haxor', 'nord', 'dracula', 'solarized-light', 'solarized-dark', 'gruvbox', 'synthwave', 'amber', 'sepia', 'ocean', 'bubblegum', 'high-contrast']
+        var theme = themes.indexOf(stored) !== -1
           ? stored
           : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
         document.documentElement.setAttribute('data-theme', theme)

@@ -8,7 +8,7 @@
 
 import type { AppState, PrinterInfo } from './types'
 import { renderLabel, loadAllFonts } from './editor'
-import { saveTheme, applyTheme, type Theme } from './static-config'
+import { saveTheme, applyTheme, isTheme, THEMES, type Theme } from './static-config'
 import * as api from './mqtt-api'
 import { state, setAppState } from './app-state'
 import { setPreviewCanvas, schedulePreview } from './preview'
@@ -268,8 +268,8 @@ export async function initApp(
 
   // ── Theme control ──
   const themeAttr = document.documentElement.dataset.theme
-  const currentTheme = (themeAttr === 'dark' || themeAttr === 'haxor' ? themeAttr : 'light') as Theme
-  const themeSelect = select('Theme', ['light', 'dark', 'haxor'] as const, currentTheme, v => {
+  const currentTheme = (isTheme(themeAttr) ? themeAttr : 'light') as Theme
+  const themeSelect = select<Theme>('Theme', [...THEMES], currentTheme, v => {
     applyTheme(v)
     saveTheme(v)
   })

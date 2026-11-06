@@ -1,0 +1,34 @@
+/* Amber phosphor CRT terminal. Same token set as light.css/dark.css; only values differ. */
+:root {
+  color-scheme: dark;
+
+  --accent: #b36b00;
+  --primary: #4a2d00;
+  --bg-elements: #140d00;
+  --bg-page: #0a0600;
+  --border: #ffb000;
+  --text: #ffb000;
+  --dim: #a06c00;
+  --border-subtle: #4d3300;
+  --border-faint: #331f00;
+  --bg-subtle: #1c1100;
+  --bg-hover: #2e1d00;
+  --status-ok-fg: #ffcc33;
+  --status-ok-bg: #2e2200;
+  --status-err-bg: #331400;
+  --upload-hover-bg: #2e1d00;
+  --code-active-line: #2e1d00;
+  --code-gutter-bg: #1c1100;
+  --code-gutter-active: #4d3300;
+  --code-bracket-bg: #664400;
+
+  --font-mono:    'Space Mono', 'Courier New', monospace;
+  --font-display: '5x5Tami', 'Space Mono', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 3px;
+  --border-style: solid;
+
+  --radius: 0;
+}
