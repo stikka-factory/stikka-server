@@ -45,19 +45,30 @@ html, body { height: 100% }
 }
 
 /* ── Main layout ─────────────────────────────────────────────────────────────── */
+/* overflow-x: clip is the backstop against any descendant (a fixed-width
+   table, a long unbroken token, ...) forcing the whole page to scroll
+   sideways -- narrower than that and it's a bug in that descendant, not a
+   reason to let the entire site scroll horizontally. */
+html, body { overflow-x: clip }
 .app-main { max-width: 1800px; margin: 0 auto; padding: 1rem }
 
 /* ── Tab system ──────────────────────────────────────────────────────────────── */
+/* Six tab buttons plus the theme select don't fit a phone-width screen --
+   scrolls horizontally within the bar itself (flex-shrink: 0 on every
+   child) instead of wrapping (which would break the right-aligned group)
+   or forcing the whole page to scroll sideways. */
 .tab-bar {
   display: flex;
   align-items: center;
   gap: 0;
   margin-bottom: 1rem;
+  overflow-x: auto;
 }
 .tab-btn {
   border: none;
   padding: 0.7rem 1.4rem;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .tab-btn-right { margin-left: auto }
 .tab-panel { display: none }
