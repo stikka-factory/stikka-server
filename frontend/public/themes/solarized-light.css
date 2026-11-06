@@ -1,0 +1,34 @@
+/* Solarized Light. Same token set as light.css/dark.css; only values differ. */
+:root {
+  color-scheme: light;
+
+  --accent: #b5391f;
+  --primary: #1f6f8b;
+  --bg-elements: #fdf6e3;
+  --bg-page: #eee8d5;
+  --border: #268bd2;
+  --text: #586e75;
+  --dim: #93a1a1;
+  --border-subtle: #d8d2bd;
+  --border-faint: #e6e0cb;
+  --bg-subtle: #f5eed8;
+  --bg-hover: #f1ead3;
+  --status-ok-fg: #4d7f00;
+  --status-ok-bg: #eef2d3;
+  --status-err-bg: #f6ddd5;
+  --upload-hover-bg: #f6ead6;
+  --code-active-line: #f1ead3;
+  --code-gutter-bg: #f5eed8;
+  --code-gutter-active: #e6e0cb;
+  --code-bracket-bg: #ddd6bd;
+
+  --font-mono:    'Space Mono', 'Courier New', monospace;
+  --font-display: '5x5Tami', 'Space Mono', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 3px;
+  --border-style: solid;
+
+  --radius: 0;
+}

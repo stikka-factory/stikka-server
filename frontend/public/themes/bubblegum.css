@@ -1,0 +1,34 @@
+/* Bubblegum: soft pink, very round. Same token set as light.css/dark.css; only values differ. */
+:root {
+  color-scheme: light;
+
+  --accent: #e0368a;
+  --primary: #7a3fb3;
+  --bg-elements: #ffffff;
+  --bg-page: #fff0f7;
+  --border: #7a3fb3;
+  --text: #4a2470;
+  --dim: #9a78bd;
+  --border-subtle: #f1cfe3;
+  --border-faint: #f8e1ee;
+  --bg-subtle: #fff5fa;
+  --bg-hover: #ffe6f1;
+  --status-ok-fg: #1a8c5a;
+  --status-ok-bg: #e6f8ee;
+  --status-err-bg: #fde4ea;
+  --upload-hover-bg: #ffe6f1;
+  --code-active-line: #fbe8f1;
+  --code-gutter-bg: #fff5fa;
+  --code-gutter-active: #f8e1ee;
+  --code-bracket-bg: #efcde0;
+
+  --font-mono:    'Space Mono', 'Courier New', monospace;
+  --font-display: '5x5Tami', 'Space Mono', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 3px;
+  --border-style: solid;
+
+  --radius: 14px;
+}

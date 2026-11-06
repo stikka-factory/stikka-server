@@ -1,0 +1,34 @@
+/* Synthwave: neon magenta and cyan, 80s sunset. Same token set as light.css/dark.css; only values differ. */
+:root {
+  color-scheme: dark;
+
+  --accent: #d6249f;
+  --primary: #5b2a9e;
+  --bg-elements: #241b3a;
+  --bg-page: #140d26;
+  --border: #ff71ce;
+  --text: #f4e9ff;
+  --dim: #a58bd0;
+  --border-subtle: #3d2c66;
+  --border-faint: #2e2150;
+  --bg-subtle: #1c1432;
+  --bg-hover: #34255a;
+  --status-ok-fg: #01cdfe;
+  --status-ok-bg: #12384a;
+  --status-err-bg: #4a1740;
+  --upload-hover-bg: #34255a;
+  --code-active-line: #2e2150;
+  --code-gutter-bg: #1c1432;
+  --code-gutter-active: #3d2c66;
+  --code-bracket-bg: #55408a;
+
+  --font-mono:    'Space Mono', 'Courier New', monospace;
+  --font-display: '5x5Tami', 'Space Mono', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 3px;
+  --border-style: solid;
+
+  --radius: 0;
+}
