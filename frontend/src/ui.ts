@@ -268,7 +268,7 @@ export async function initApp(
 
   // ── Theme control ──
   const themeAttr = document.documentElement.dataset.theme
-  const currentTheme = (isTheme(themeAttr) ? themeAttr : 'light') as Theme
+  const currentTheme = (isTheme(themeAttr) ? themeAttr : THEMES[0]) as Theme
   const themeSelect = select<Theme>('Theme', [...THEMES], currentTheme, v => {
     applyTheme(v)
     saveTheme(v)
@@ -327,7 +327,7 @@ export async function initApp(
       ...(appSubtitle ? [el('div', { class: 'header-subtitle' }, appSubtitle)] : []),
     ),
     el('main', { class: 'app-main' },
-      el('div', { class: 'tab-bar' }, ...tabBtns, themeSelect),
+      el('div', { class: 'tab-bar' }, ...tabBtns, ...(THEMES.length > 1 ? [themeSelect] : [])),
       ...tabPanels,
     ),
   )

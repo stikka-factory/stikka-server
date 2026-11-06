@@ -1,0 +1,63 @@
+/* Stikka theme: black background, pink (additional-04) text and buttons,
+   Jersey 10 for titles, Hack for body. Same token set a theme must provide
+   (see applyTheme() in static-config.ts); font URLs are relative to this file. */
+@font-face {
+  font-family: 'jersey10';
+  src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
+       url('../fonts/jersey-10-latin-400-normal.woff') format('woff'),
+       url('../fonts/jersey-10-latin-400-normal.ttf') format('truetype');
+}
+@font-face { font-family: 'Hack'; src: url('../fonts/Hack-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-style: italic; src: url('../fonts/Hack-Italic.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-weight: bold; src: url('../fonts/Hack-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-weight: bold; font-style: italic; src: url('../fonts/Hack-BoldItalic.ttf') format('truetype'); }
+
+:root {
+  color-scheme: dark;
+
+  --color-dark: #001300;
+  --color-neutral: #ebedf0;
+  --color-primary: #75b44b;
+  --color-additional-01: #15ada3;
+  --color-additional-02: #9fa4e8;
+  --color-additional-03: #c892d6;
+  --color-additional-04: #ee5da2;
+  --color-additional-05: #ea6f82;
+  --color-additional-06: #f88a30;
+  --color-additional-07: #ffbc40;
+
+  --accent:  var(--color-additional-04);
+  --primary: var(--color-additional-04);
+
+  --bg-elements: #000000;
+  --bg-page:     #000000;
+
+  --border: var(--color-additional-04);
+  --text:   var(--color-additional-04);
+  --dim:    #a04070;
+
+  --border-subtle: #4a1c33;
+  --border-faint:  #2a1020;
+  --bg-subtle:     #14070e;
+  --bg-hover:      #230e18;
+
+  --status-ok-fg:    var(--color-primary);
+  --status-ok-bg:    #0d1a08;
+  --status-err-bg:   #2a0a14;
+  --upload-hover-bg: #230e18;
+
+  --code-active-line:   #230e18;
+  --code-gutter-bg:     #14070e;
+  --code-gutter-active: #2a1020;
+  --code-bracket-bg:    #4a1c33;
+
+  --font-mono:    'Hack', 'Courier New', monospace;
+  --font-display: 'jersey10', 'Hack', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 3px;
+  --border-style: solid;
+
+  --radius: 0;
+}

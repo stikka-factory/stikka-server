@@ -4,22 +4,7 @@ const CUSTOM_FONTS_KEY = 'stikka_custom_fonts'
 const THEME_KEY = 'stikka_theme'
 
 // Keep in sync with public/themes/*.css and the list in index.html's bootstrap script.
-export const THEMES = [
-  'light',
-  'dark',
-  'haxor',
-  'nord',
-  'dracula',
-  'solarized-light',
-  'solarized-dark',
-  'gruvbox',
-  'synthwave',
-  'amber',
-  'sepia',
-  'ocean',
-  'bubblegum',
-  'high-contrast',
-] as const
+export const THEMES = ['stikka'] as const
 export type Theme = (typeof THEMES)[number]
 
 export function isTheme(v: unknown): v is Theme {
