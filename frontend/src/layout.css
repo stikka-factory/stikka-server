@@ -427,3 +427,7 @@ hr { margin: 0.75rem 0 }
 /* About tab: a stats table with many printer columns scrolls on its own. */
 .stats-scroll { overflow-x: auto; max-width: 100% }
 .stats-table th.stats-count { white-space: nowrap }
+
+/* ── Nametag tab ─────────────────────────────────────────────────────────────── */
+.nametag-form { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem; max-width: 40rem }
+.nametag-preview { max-height: 60vh }
