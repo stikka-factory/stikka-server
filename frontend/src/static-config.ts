@@ -20,9 +20,8 @@ export function isTheme(v: unknown): v is Theme {
 
 function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
   return {
-    mode: raw.mode === 'server' ? 'server' : 'mqtt',
     app: {
-      name: raw.app?.name ?? 'Stikka-mqtt',
+      name: raw.app?.name ?? 'Stikka',
       subtitle: raw.app?.subtitle ?? '',
       zplExample: raw.app?.zplExample ?? '^XA\n^CFA,30\n^FO50,20\n^FDSTikka ZPL Test^FS\n\n^FO50,40\n^BQN,2,3,Q,7\n^FD1234125678^FS\n\n^FO50,120\n^BCN,45,Y,N,N,A\n^FD1234125678^FS\n^XZ',
       zplRawEnabled: raw.app?.zplRawEnabled ?? true,
@@ -33,29 +32,15 @@ function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
       hiddenThemes: raw.app?.hiddenThemes ?? [],
       defaultTheme: raw.app?.defaultTheme ?? null,
     },
-    mqtt: {
-      brokerURL: raw.mqtt?.brokerURL ?? '',
-      username: raw.mqtt?.username,
-      password: raw.mqtt?.password,
-      clientIdPrefix: raw.mqtt?.clientIdPrefix ?? 'stikka-web',
-      discoveryWaitMs: raw.mqtt?.discoveryWaitMs ?? 1500,
-    },
-    supabase: {
-      url: raw.supabase?.url ?? '',
-      anonKey: raw.supabase?.anonKey ?? '',
-    },
     server: {
       url: raw.server?.url ?? '',
     },
   }
 }
 
-// config.json is written at deploy time by .github/workflows/deploy-pages.yml
-// from repo Variables/Secrets, and is identical for every visitor of the
-// deployed site. There's no in-app editor for it (only fonts are runtime/
-// globally editable, via Supabase -- see publishFont() in mqtt-api.ts);
-// changing app.*/mqtt.*/supabase.* means changing repo Variables/Secrets and
-// redeploying (see CLAUDE.md).
+// config.json is served by stikka-server (see routes/api.ts) and is the same
+// for every visitor; app.* comes from the server's APP_* env vars and the
+// admin's Settings tab.
 export async function loadStaticModeConfig(): Promise<StaticModeConfig | null> {
   const url = `${import.meta.env.BASE_URL}config.json`
   try {
@@ -68,8 +53,8 @@ export async function loadStaticModeConfig(): Promise<StaticModeConfig | null> {
   }
 }
 
-// Fonts uploaded via the Fonts tab are shared globally via Supabase (see
-// publishFont() in mqtt-api.ts). This local copy is just a fallback cache so
+// Fonts uploaded via the Fonts tab are shared globally via the server (see
+// publishFont() in api.ts). This local copy is just a fallback cache so
 // the uploading browser still sees its own fonts immediately/offline,
 // before or without a network round trip.
 export function loadCustomFonts(): FontInfo[] {

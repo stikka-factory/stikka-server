@@ -1,7 +1,7 @@
 import './layout.css'
 import './style.css'
 import { defaultState } from './types'
-import { fetchAppInfo, fetchPrinters, fetchFonts, initTransport } from './mqtt-api'
+import { fetchAppInfo, fetchPrinters, fetchFonts, initTransport } from './api'
 import { initApp } from './ui'
 import type { SiteSettings } from './settings-tab'
 import { loadStaticModeConfig, loadCustomFonts } from './static-config'
@@ -23,9 +23,7 @@ async function main(): Promise<void> {
     await initTransport(staticConfig)
   } catch (e) {
     console.warn('Could not initialize transport:', e)
-    appEl.textContent = staticConfig.mode === 'server'
-      ? 'Could not reach the Stikka server.'
-      : 'Could not initialize MQTT transport. Check config.json MQTT settings.'
+    appEl.textContent = 'Could not reach the Stikka server.'
     return
   }
 

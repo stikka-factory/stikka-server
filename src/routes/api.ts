@@ -30,7 +30,7 @@ const JobBody = z.object({
   copies: z.number().int().min(1).max(100).default(1),
 })
 
-const StatsBody = z.object({ kind: z.string() })
+const StatsBody = z.object({ kind: z.string(), node_id: z.string().max(64).optional() })
 
 // Tab and theme ids are short slugs the frontend defines (it ignores unknown
 // ones), so the server only checks their shape. 'label' and 'settings' can't
@@ -224,7 +224,7 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.post('/api/stats/record', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = StatsBody.safeParse(req.body)
     if (!body.success || !isStatsKind(body.data.kind)) return reply.code(400).send({ error: 'invalid_kind' })
-    await hub.recordPrint(body.data.kind)
+    if (!(await hub.recordPrint(body.data.kind, body.data.node_id))) return reply.code(404).send({ error: 'unknown_printer' })
     return reply.code(204).send()
   })
 

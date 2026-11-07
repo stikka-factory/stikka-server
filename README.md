@@ -81,9 +81,9 @@ Open to anyone with the link (same as today's app):
 | GET | `/api/printers` | All nodes with status, roll, location |
 | POST | `/api/jobs` | `{node_id, payload_type, payload_encoding, payload, copies?}`, same payload shapes the frontend already builds |
 | GET | `/api/jobs/:id` | Job status |
-| GET | `/api/stats` | Print counters |
-| POST | `/api/stats/record` | `{kind}` (`cat`, `dog`, `dino`, `upload`, `webcam`, `none`), sent by the web app after a print |
-| GET | `/config.json` | Web app settings in server mode, from the `APP_*` env vars |
+| GET | `/api/stats` | Print counters: `{total, unassigned, printers: {<node_id>: counts}}`. `unassigned` holds prints from before per-printer tracking |
+| POST | `/api/stats/record` | `{kind, node_id?}` (`cat`, `dog`, `nametag`, `upload`, `webcam`, `none`), sent by the web app after a print; counted against that printer (404 for an unknown one) |
+| GET | `/config.json` | Web app settings, from the `APP_*` env vars and the Settings tab |
 | GET, POST | `/api/fonts` | List fonts / upload one (multipart, `file` and optional `name`); files served under `/uploads/fonts/` |
 | WS | `/api/ws` | Live updates: `snapshot`, `printer.updated`, `printer.removed`, `job.updated`, `stats.updated`, `fonts.updated` |
 | POST | `/api/pairing-codes` | `{name?}` → one-time code; pairing a printer is self-service, rate-limited |

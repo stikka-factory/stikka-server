@@ -84,13 +84,25 @@ function toView(r: NodeRow): PrinterView {
 const STATS_COLUMNS: Record<string, string> = {
   cat: 'printed_cats',
   dog: 'printed_dogs',
-  dino: 'printed_dinos',
+  nametag: 'printed_nametags',
   upload: 'printed_uploaded_images',
   webcam: 'printed_webcam_images',
   none: 'printed_without_image',
 }
 
 export type StatsKind = keyof typeof STATS_COLUMNS
+
+const STAT_FIELDS = ['printed_total', ...Object.values(STATS_COLUMNS)] as const
+type Counts = Record<(typeof STAT_FIELDS)[number], number>
+export interface StatsView {
+  total: Counts
+  unassigned: Counts
+  printers: Record<string, Counts>
+}
+
+function zeroCounts(): Counts {
+  return Object.fromEntries(STAT_FIELDS.map(f => [f, 0])) as Counts
+}
 
 interface LiveNode {
   socket: WebSocket
@@ -134,10 +146,22 @@ export class Hub {
     return rows[0] ? toView(rows[0]) : null
   }
 
-  async getStats(): Promise<Record<string, unknown>> {
-    const { rows } = await this.db.query('select * from print_stats where id = 1')
-    const { id: _id, ...stats } = rows[0] ?? {}
-    return stats
+  // Counters for the About tab: one row per printer, the pre-per-printer
+  // global row as `unassigned`, and the sum of both as `total`.
+  async getStats(): Promise<StatsView> {
+    const cols = STAT_FIELDS.join(', ')
+    const [legacy, perPrinter] = await Promise.all([
+      this.db.query<Counts>(`select ${cols} from print_stats where id = 1`),
+      this.db.query<Counts & { node_id: string }>(`select node_id, ${cols} from printer_stats`),
+    ])
+    const unassigned = legacy.rows[0] ?? zeroCounts()
+    const printers: Record<string, Counts> = {}
+    const total = { ...unassigned }
+    for (const { node_id, ...counts } of perPrinter.rows) {
+      printers[node_id] = counts
+      for (const f of STAT_FIELDS) total[f] = (total[f] ?? 0) + (counts[f] ?? 0)
+    }
+    return { total, unassigned, printers }
   }
 
   isOnline(nodeId: string): boolean {
@@ -477,23 +501,37 @@ export class Hub {
 
   async resetStats(): Promise<void> {
     await this.db.query(
-      `update print_stats set printed_total = 0, printed_cats = 0, printed_dogs = 0, printed_dinos = 0,
-         printed_uploaded_images = 0, printed_webcam_images = 0, printed_without_image = 0, updated_at = now() where id = 1`,
+      `update print_stats set ${STAT_FIELDS.map(f => `${f} = 0`).join(', ')}, updated_at = now() where id = 1`,
     )
+    await this.db.query('delete from printer_stats')
     this.broadcast({ type: 'stats.updated', stats: await this.getStats() })
   }
 
   // Called by the browser after a successful print, same as the
-  // record_print() RPC it called on Supabase.
-  async recordPrint(kind: StatsKind): Promise<void> {
-    const column = STATS_COLUMNS[kind]
+  // record_print() RPC it called on Supabase. Counted against the printer it
+  // went to; without a node id (older clients) it goes to the global bucket.
+  // Returns false if the node id is unknown.
+  async recordPrint(kind: StatsKind, nodeId?: string): Promise<boolean> {
     // `column` comes from the fixed STATS_COLUMNS map, never from input.
-    const extra = column ? `, ${column} = ${column} + 1` : ''
-    await this.db.query(`update print_stats set printed_total = printed_total + 1, updated_at = now()${extra} where id = 1`)
+    const column = STATS_COLUMNS[kind]
+    if (nodeId === undefined) {
+      const extra = column ? `, ${column} = ${column} + 1` : ''
+      await this.db.query(`update print_stats set printed_total = printed_total + 1, updated_at = now()${extra} where id = 1`)
+    } else {
+      const { rowCount } = await this.db.query(
+        `insert into printer_stats (node_id, printed_total${column ? `, ${column}` : ''})
+         select id, 1${column ? ', 1' : ''} from nodes where id = $1
+         on conflict (node_id) do update set printed_total = printer_stats.printed_total + 1,
+           ${column ? `${column} = printer_stats.${column} + 1,` : ''} updated_at = now()`,
+        [nodeId],
+      )
+      if (!rowCount) return false
+    }
     this.broadcast({ type: 'stats.updated', stats: await this.getStats() })
+    return true
   }
 }
 
 export function isStatsKind(value: unknown): value is StatsKind {
-  return typeof value === 'string' && value in STATS_COLUMNS
+  return typeof value === 'string' && Object.hasOwn(STATS_COLUMNS, value)
 }

@@ -1,4 +1,4 @@
-import * as api from './mqtt-api'
+import * as api from './api'
 import { state } from './app-state'
 import { el, btn } from './dom-helpers'
 
@@ -111,7 +111,7 @@ export function buildZPLTab(): HTMLElement {
     sendBtn.disabled = true
     try {
       await api.sendRawZPL(selectedZPLIndex, state.rawZPL)
-      await api.recordPrint('none')
+      await api.recordPrint('none', selectedZPLIndex)
       showStatus('ZPL sent!', true)
     } catch (e) {
       showStatus('Send ZPL failed: ' + (e instanceof Error ? e.message : String(e)), false, 0)

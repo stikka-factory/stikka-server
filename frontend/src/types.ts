@@ -14,12 +14,9 @@ export interface AppInfo {
   defaultTheme?: string | null
 }
 
+// What stikka-server serves as /config.json.
 export interface StaticModeConfig {
-  // 'mqtt': MQTT broker + Supabase (GitHub Pages). 'server': stikka-server.
-  mode: 'mqtt' | 'server'
   app: AppInfo
-  mqtt: MQTTFrontendConfig
-  supabase: SupabaseFrontendConfig
   server?: ServerFrontendConfig
 }
 
@@ -27,80 +24,6 @@ export interface ServerFrontendConfig {
   // Base URL of stikka-server. Empty (the default) means the same origin
   // the app is served from, which is how stikka-server deploys it.
   url?: string
-}
-
-export interface MQTTFrontendConfig {
-  brokerURL: string
-  username?: string
-  password?: string
-  clientIdPrefix?: string
-  discoveryWaitMs?: number
-}
-
-// Backs fonts/print-stats/printer-discovery storage (see supabase-client.ts
-// and supabase/schema.sql) -- MQTT is still the only channel the ESP32
-// firmware speaks, so it remains the ingestion path for printer status, but
-// no longer the storage layer for any of these three.
-export interface SupabaseFrontendConfig {
-  url: string
-  anonKey: string
-}
-
-export interface PrinterStatusMessage {
-  printer_name?: string
-  name?: string
-  online?: boolean
-  busy?: boolean
-  // Only present on full status snapshots (buildStatusJson() in main.cpp),
-  // never on per-job status updates (publishJobStatus()) -- both publish to
-  // the same /<printer>/status/ topic, so this is what tells them apart.
-  phase?: string
-  type?: string
-  serial?: string
-  location?: string
-  dpi?: number
-  label?: {
-    width?: number
-    length?: number
-    isRound?: boolean
-    verticalOffset?: number
-    cut?: boolean
-  }
-  capabilities?: {
-    type?: string
-    dpi?: number
-    label?: {
-      width?: number
-      length?: number
-      isRound?: boolean
-      verticalOffset?: number
-      cut?: boolean
-    }
-    // Whether this printer's firmware supports the :Z64:/:B64: compressed
-    // ^GF graphic field syntax -- not every ZPL-compatible engine does, so
-    // this is opt-in per printer rather than assumed. See zpl-image.ts.
-    zplCompression?: boolean
-    // Brother QL raster protocol knobs -- the frontend now builds the whole
-    // raster byte stream itself (zpl-image.ts's imageDataURLToQLRasterBase64),
-    // so it needs these per-printer instead of the firmware. Only meaningful
-    // for type "ql"/"brother_ql"; see esp32/src/config.h for what each means.
-    qlPrintheadPx?: number
-    qlInvalidateBytes?: number
-    qlAutoCut?: boolean
-    qlFeedMarginDots?: number
-    qlRightMarginDots?: number
-    // Seiko SLP raster protocol knobs -- same rationale as the ql* fields
-    // above (frontend builds the whole raster byte stream itself, see
-    // zpl-image.ts's imageDataURLToSeikoRasterBase64). Only meaningful for
-    // type "seiko"/"seiko_slp". Firmware-side support doesn't exist yet
-    // (stikka-esp32 is mid-refactor to a runtime-selectable protocol model);
-    // these fields are wired up on the frontend ahead of that so printers
-    // reporting them once it lands need no further frontend changes.
-    seikoMaxDots?: number
-    seikoDensity?: number
-    seikoSpeed?: number
-  }
-  last_error?: string
 }
 
 export interface PrinterInfo {
@@ -121,15 +44,14 @@ export interface PrinterInfo {
     cut: boolean
   }
   zplCompressionSupported: boolean
-  // Brother QL raster protocol knobs (type "ql"/"brother_ql" only) -- see
-  // PrinterStatusMessage.capabilities above.
+  // Brother QL raster protocol knobs (type "ql"/"brother_ql" only): the
+  // frontend builds the whole raster stream itself (zpl-image.ts).
   qlPrintheadPx: number
   qlInvalidateBytes: number
   qlAutoCut: boolean
   qlFeedMarginDots: number
   qlRightMarginDots: number
-  // Seiko SLP raster protocol knobs (type "seiko"/"seiko_slp" only) -- see
-  // PrinterStatusMessage.capabilities above.
+  // Seiko SLP raster protocol knobs (type "seiko"/"seiko_slp" only).
   seikoMaxDots: number
   seikoDensity: number
   seikoSpeed: number
@@ -138,9 +60,8 @@ export interface PrinterInfo {
 export interface FontInfo {
   name: string
   // Built-in fonts: a real path like /fonts/SomeFont.ttf. Uploaded fonts: a
-  // public Supabase Storage URL (see uploadSupabaseFont() in
-  // supabase-client.ts) -- never an embedded data: URL, so this never grows
-  // unbounded the way the old MQTT-retained font blob did.
+  // a URL served by stikka-server (see uploadServerFont() in
+  // server-client.ts) -- never an embedded data: URL.
   path: string
 }
 
@@ -148,13 +69,21 @@ export interface PrintStats {
   printed_total: number
   printed_cats: number
   printed_dogs: number
-  printed_dinos: number
+  printed_nametags: number
   printed_uploaded_images: number
   printed_webcam_images: number
   printed_without_image: number
 }
 
-export type ImageSourceKind = 'none' | 'cat' | 'dog' | 'dino' | 'upload' | 'webcam'
+export type ImageSourceKind = 'none' | 'cat' | 'dog' | 'nametag' | 'upload' | 'webcam'
+
+// What stikka-server reports: per-printer counters (by node_id), the older
+// global bucket from before per-printer tracking, and the sum of both.
+export interface ServerStats {
+  total: PrintStats
+  unassigned: PrintStats
+  printers: Record<string, PrintStats>
+}
 
 export interface ScannedPrinter {
   name: string

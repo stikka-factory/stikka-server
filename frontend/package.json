@@ -15,10 +15,8 @@
     "vite": "^5.2.0"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.110.8",
     "bwip-js": "^4.0.0",
     "marked": "^15.0.0",
-    "mqtt": "^5.10.4",
     "pdfjs-dist": "^6.1.200"
   }
 }

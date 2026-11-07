@@ -32,7 +32,6 @@ const STATS_FIELDS = [
   'printed_total',
   'printed_cats',
   'printed_dogs',
-  'printed_dinos',
   'printed_uploaded_images',
   'printed_webcam_images',
   'printed_without_image',

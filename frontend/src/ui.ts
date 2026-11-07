@@ -9,7 +9,7 @@
 import type { AppState, PrinterInfo } from './types'
 import { renderLabel, loadAllFonts } from './editor'
 import { saveTheme, applyTheme, getStoredTheme, isTheme, THEMES, type Theme } from './static-config'
-import * as api from './mqtt-api'
+import * as api from './api'
 import { state, setAppState } from './app-state'
 import { setPreviewCanvas, schedulePreview } from './preview'
 import { revokeSource, handleFileUpload, buildImageControls } from './image-controls'
@@ -102,7 +102,7 @@ export async function initApp(
     catch { pendingPrinterSlug = slugify(rawHashSlug) }
   }
   const printerSel = el('select', { class: 'printer-select' })
-  const mqttStateEl = el('div', { class: 'status-msg hidden' })
+  const printerStateEl = el('div', { class: 'status-msg hidden' })
 
   function renderPrinterOptions(): void {
     printerSel.innerHTML = ''
@@ -118,48 +118,40 @@ export async function initApp(
     })
   }
 
-  function updateMQTTStateHint(): void {
+  function updatePrinterStateHint(): void {
     const conn = api.getConnectionState()
     if (!conn.connected) {
       const reason = conn.lastError ? ` (${conn.lastError})` : ''
-      mqttStateEl.textContent = `Disconnected from ${api.getConnectionLabel()}${reason}`
-      mqttStateEl.className = 'status-msg status-err'
-      mqttStateEl.classList.remove('hidden')
-      return
-    }
-
-    const selectedPrinter = state.printers[state.selectedPrinterIndex]
-    if (selectedPrinter && api.isDummyPrinter(selectedPrinter.name)) {
-      mqttStateEl.textContent = 'Using frontend dummy printer fallback. Jobs will publish over MQTT without discovered printer status.'
-      mqttStateEl.className = 'status-msg status-ok'
-      mqttStateEl.classList.remove('hidden')
+      printerStateEl.textContent = `Disconnected from ${api.getConnectionLabel()}${reason}`
+      printerStateEl.className = 'status-msg status-err'
+      printerStateEl.classList.remove('hidden')
       return
     }
 
     const meta = api.getPrinterMetaByIndex(state.selectedPrinterIndex)
     if (!meta) {
-      mqttStateEl.textContent = 'Waiting for printer status ...'
-      mqttStateEl.className = 'status-msg status-err'
-      mqttStateEl.classList.remove('hidden')
+      printerStateEl.textContent = 'Waiting for printer status ...'
+      printerStateEl.className = 'status-msg status-err'
+      printerStateEl.classList.remove('hidden')
       return
     }
     if (meta.online && !meta.busy && !meta.lastError && meta.roll === 'ok') {
-      mqttStateEl.classList.add('hidden')
+      printerStateEl.classList.add('hidden')
       return
     }
     const mode = meta.online ? (meta.busy ? 'busy' : 'online') : 'offline'
     const extra = meta.lastError ? ` · ${meta.lastError}` : ''
     const roll = meta.roll === 'ok' ? '' : ` · label roll ${meta.roll}`
-    mqttStateEl.textContent = `Printer state: ${mode}${extra}${roll}`
-    mqttStateEl.className = 'status-msg ' + (meta.online ? 'status-ok' : 'status-err')
-    mqttStateEl.classList.remove('hidden')
+    printerStateEl.textContent = `Printer state: ${mode}${extra}${roll}`
+    printerStateEl.className = 'status-msg ' + (meta.online ? 'status-ok' : 'status-err')
+    printerStateEl.classList.remove('hidden')
   }
 
   renderPrinterOptions()
 
   printerSel.addEventListener('change', () => {
     state.selectedPrinterIndex = parseInt((printerSel as HTMLSelectElement).value)
-    updateMQTTStateHint()
+    updatePrinterStateHint()
     schedulePreview()
   })
 
@@ -183,12 +175,12 @@ export async function initApp(
     }
 
     renderPrinterOptions()
-    updateMQTTStateHint()
+    updatePrinterStateHint()
     schedulePreview()
   })
 
   window.addEventListener('beforeunload', () => printerSubscription(), { once: true })
-  updateMQTTStateHint()
+  updatePrinterStateHint()
 
   // ── Print / Download buttons ──
   const statusEl = el('div', { class: 'status-msg hidden' })
@@ -213,7 +205,7 @@ export async function initApp(
       const rendered = await renderLabel(state, printer)
       console.log(`[print] rendered canvas: ${rendered.width}x${rendered.height}px, printer.dpi=${printer.dpi}, label=${printer.label.width}x${printer.label.length}mm, dither=${state.ditherPreview}`)
       await api.printImage(printer.index, rendered.toDataURL('image/png'))
-      await api.recordPrint(state.imageSourceKind)
+      await api.recordPrint(state.imageSourceKind, printer.index)
       showStatus('Print job sent!', true)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -259,8 +251,7 @@ export async function initApp(
   const tabEnabled = (id: string): boolean => {
     if (id === 'raw-zpl') return zplRawEnabled && !hidden.has(id)
     if (id === 'cable-label') return cableLabelEnabled && !hidden.has(id)
-    if (id === 'settings') return api.isServerMode()
-    return !hidden.has(id) || id === 'label'
+    return id === 'label' || id === 'settings' || !hidden.has(id)
   }
   const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
     .filter(t => tabEnabled(t.id))
@@ -317,7 +308,7 @@ export async function initApp(
       printBtn,
     ),
     statusEl,
-    mqttStateEl,
+    printerStateEl,
     el('hr', {}),
     // Main grid: preview | controls
     el('div', { class: 'main-grid' },

@@ -423,3 +423,7 @@ hr { margin: 0.75rem 0 }
 @media (prefers-reduced-motion: reduce) {
   .tab-btn { transition: none }
 }
+
+/* About tab: a stats table with many printer columns scrolls on its own. */
+.stats-scroll { overflow-x: auto; max-width: 100% }
+.stats-table th.stats-count { white-space: nowrap }

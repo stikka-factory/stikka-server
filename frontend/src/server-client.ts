@@ -1,9 +1,9 @@
-// Transport for "server" mode: the web app talks to stikka-server over HTTPS
-// and one WebSocket (/api/ws) for live updates, instead of an MQTT broker
-// plus Supabase. Printer status, fonts and stats all come from the server.
+// Transport: the web app talks to stikka-server over HTTPS and one WebSocket
+// (/api/ws) for live updates. Printer status, fonts and stats all come from
+// the server.
 // See github.com/stikka-factory/stikka-server for the API.
 
-import type { FontInfo, PrintStats, PrinterInfo } from './types'
+import type { FontInfo, PrintStats, PrinterInfo, ServerStats } from './types'
 
 // One printer as GET /api/printers and the printer.updated event return it
 // (PrinterView in stikka-server's hub.ts).
@@ -32,10 +32,10 @@ export interface ServerPrinterEntry {
 }
 
 type ServerEvent =
-  | { type: 'snapshot'; printers: ServerPrinter[]; stats: PrintStats }
+  | { type: 'snapshot'; printers: ServerPrinter[]; stats: ServerStats }
   | { type: 'printer.updated'; printer: ServerPrinter }
   | { type: 'printer.removed'; node_id: string }
-  | { type: 'stats.updated'; stats: PrintStats }
+  | { type: 'stats.updated'; stats: ServerStats }
   | { type: 'fonts.updated' }
   | { type: 'job.updated' }
 
@@ -45,7 +45,7 @@ let connected = false
 let lastError: string | null = null
 let reconnectAttempt = 0
 const printers = new Map<string, ServerPrinter>()
-let stats: PrintStats | null = null
+let stats: ServerStats | null = null
 
 const printerListeners = new Set<() => void>()
 const statsListeners = new Set<() => void>()
@@ -63,8 +63,7 @@ function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback
 }
 
-// Same defaults upsertSupabasePrinter() applies to an MQTT status snapshot,
-// so a printer renders the same whichever transport reported it.
+// Defaults for whatever the node hasn't reported yet.
 function toPrinterInfo(p: ServerPrinter, index: number): PrinterInfo {
   const label = p.printer?.label ?? {}
   const caps = p.printer?.capabilities ?? {}
@@ -228,19 +227,25 @@ export function onServerConnectionChanged(listener: () => void): () => void {
 }
 
 export async function fetchServerStats(): Promise<PrintStats> {
-  stats = await request<PrintStats>('/api/stats')
-  return stats
+  stats = await request<ServerStats>('/api/stats')
+  return stats.total
 }
 
+// Overall counters (all printers plus the pre-per-printer bucket).
 export function getCachedServerStats(): PrintStats | null {
+  return stats?.total ?? null
+}
+
+// Per-printer counters keyed by node_id, for the About tab.
+export function getCachedServerStatsDetail(): ServerStats | null {
   return stats
 }
 
-export async function recordServerPrint(kind: string): Promise<void> {
+export async function recordServerPrint(kind: string, nodeId?: string): Promise<void> {
   await request('/api/stats/record', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kind }),
+    body: JSON.stringify(nodeId ? { kind, node_id: nodeId } : { kind }),
   })
 }
 
@@ -336,7 +341,7 @@ export async function uploadServerFont(name: string, file: File): Promise<FontIn
 
 // The server queues the job for up to 5 minutes if the printer is offline
 // and expires it after that, so this resolves once the job is accepted, not
-// once it has printed (same as publishing over MQTT did).
+// once it has printed.
 // Self-service: anyone can request a pairing code (POST /api/pairing-codes
 // needs no auth, see stikka-server's routes/api.ts) to type into a new
 // node's own setup page alongside this server's address.

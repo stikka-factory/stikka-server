@@ -1,7 +1,8 @@
 import type { PrintStats } from './types'
-import * as api from './mqtt-api'
+import * as api from './api'
 import { marked } from 'marked'
 import { el } from './dom-helpers'
+import { getCachedServerStatsDetail, getServerPrinterEntries, onServerPrintersChanged, onServerStatsChanged } from './server-client'
 
 export function buildAboutTab(): HTMLElement {
   const connectionEl = el('div', { class: 'status-msg' })
@@ -10,7 +11,7 @@ export function buildAboutTab(): HTMLElement {
   const readmeEl = el('div', { class: 'about-readme' })
   const root = el('div', { class: 'tab-content' }, connectionEl, statsEl, readmeTitleEl, readmeEl)
 
-  // ── MQTT broker connection ──
+  // ── Server connection ──
   function updateConnectionInfo(): void {
     const target = api.getConnectionLabel()
     const conn = api.getConnectionState()
@@ -27,47 +28,58 @@ export function buildAboutTab(): HTMLElement {
   const connectionSubscription = api.subscribeConnection(() => updateConnectionInfo())
   window.addEventListener('beforeunload', () => connectionSubscription(), { once: true })
 
-  // Load stats — shared globally across all browsers via Supabase (see
-  // recordPrint()/subscribeSharedStats() in mqtt-api.ts), so this re-renders
-  // live whenever any visitor prints, not just on tab open.
-  function renderStats(s: PrintStats): void {
-    const rows: Array<[string, number]> = [
-      ['Cats',            s.printed_cats],
-      ['Dogs',            s.printed_dogs],
-      ['Dinos',           s.printed_dinos],
-      ['Webcam',          s.printed_webcam_images],
-      ['Uploaded images', s.printed_uploaded_images],
-      ['No image',        s.printed_without_image],
-      ['Total',           s.printed_total],
-    ]
+  // Print statistics are kept by the server, so this re-renders live whenever
+  // any visitor prints. Rows are sources, columns are printers plus a total.
+  const ROWS: Array<[string, keyof PrintStats]> = [
+    ['Cats',            'printed_cats'],
+    ['Dogs',            'printed_dogs'],
+    ['Nametags',        'printed_nametags'],
+    ['Webcam',          'printed_webcam_images'],
+    ['Uploaded images', 'printed_uploaded_images'],
+    ['No image',        'printed_without_image'],
+    ['Total',           'printed_total'],
+  ]
+
+  function renderTable(columns: Array<{ title: string; stats: PrintStats }>): void {
     const tbody = el('tbody')
-    for (const [label, count] of rows) {
-      const isTotals = label === 'Total'
-      const tr = el('tr', { class: isTotals ? 'stats-total-row' : '' },
+    for (const [label, field] of ROWS) {
+      tbody.append(el('tr', { class: field === 'printed_total' ? 'stats-total-row' : '' },
         el('td', {}, label),
-        el('td', { class: 'stats-count' }, String(count)),
-      )
-      tbody.append(tr)
+        ...columns.map(c => el('td', { class: 'stats-count' }, String(c.stats[field] ?? 0))),
+      ))
     }
-    statsEl.innerHTML = ''
-    statsEl.append(
+    statsEl.replaceChildren(
       el('h3', {}, 'Print Statistics'),
-      el('table', { class: 'stats-table' },
-        el('thead', {},
-          el('tr', {},
-            el('th', {}, 'Source'),
-            el('th', {}, 'Count'),
-          ),
+      // Wide tables (many printers) scroll inside this wrapper, not the page.
+      el('div', { class: 'stats-scroll' },
+        el('table', { class: 'stats-table' },
+          el('thead', {}, el('tr', {}, el('th', {}, 'Source'), ...columns.map(c => el('th', { class: 'stats-count' }, c.title)))),
+          tbody,
         ),
-        tbody,
       ),
     )
   }
-  api.fetchStats().then(renderStats).catch(() => {
-    statsEl.append(el('p', { class: 'status-err' }, 'Could not load statistics.'))
-  })
-  const statsSubscription = api.subscribeSharedStats(renderStats)
-  window.addEventListener('beforeunload', () => statsSubscription(), { once: true })
+
+  const renderServerStats = (): void => {
+    const detail = getCachedServerStatsDetail()
+    if (!detail) return
+    const names = new Map(getServerPrinterEntries().map(e => [e.printer.nodeId, e.printer.name]))
+    const columns = Object.entries(detail.printers)
+      .map(([id, stats]) => ({ title: names.get(id) ?? id, stats }))
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    // Prints from before per-printer tracking, only while there are any.
+    if (detail.unassigned.printed_total > 0) columns.push({ title: 'Earlier', stats: detail.unassigned })
+    // Printers that haven't printed yet still get a (zero) column.
+    for (const [id, name] of names) {
+      if (id && !(id in detail.printers)) columns.push({ title: name, stats: { ...detail.unassigned, ...Object.fromEntries(ROWS.map(([, f]) => [f, 0])) } })
+    }
+    columns.push({ title: 'Total', stats: detail.total })
+    renderTable(columns)
+  }
+  renderServerStats()
+  const unsubStats = onServerStatsChanged(renderServerStats)
+  const unsubPrinters = onServerPrintersChanged(renderServerStats)
+  window.addEventListener('beforeunload', () => { unsubStats(); unsubPrinters() }, { once: true })
 
   // Load README
 

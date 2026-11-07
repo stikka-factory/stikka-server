@@ -1,4 +1,4 @@
-import * as api from './mqtt-api'
+import * as api from './api'
 import { el, btn, section } from './dom-helpers'
 
 interface FirmwareEnvEntry {
@@ -84,7 +84,7 @@ export function buildESP32FlasherTab(): HTMLElement {
         el('code', {}, '1.2.3.4'),
       ),
     ),
-    ...(api.isServerMode() ? [buildPairingSection()] : []),
+    buildPairingSection(),
   )
 
   return root

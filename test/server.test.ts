@@ -318,8 +318,39 @@ describe('stats', () => {
     expect((await api(server, 'POST', '/api/stats/record', { kind: 'cat' })).status).toBe(204)
     expect((await api(server, 'POST', '/api/stats/record', { kind: 'none' })).status).toBe(204)
     expect((await api(server, 'POST', '/api/stats/record', { kind: 'printed_total = 0;--' })).status).toBe(400)
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'constructor' })).status).toBe(400)
+    // No node_id: counted in the global bucket.
     const stats = (await api(server, 'GET', '/api/stats')).json
-    expect(stats).toMatchObject({ printed_total: 2, printed_cats: 1, printed_without_image: 1, printed_dogs: 0 })
+    expect(stats.unassigned).toMatchObject({ printed_total: 2, printed_cats: 1, printed_without_image: 1, printed_dogs: 0 })
+    expect(stats.total.printed_total).toBe(2)
+    expect(stats.printers).toEqual({})
+  })
+
+  it('counts prints per printer, and nametags instead of dinos', async () => {
+    const a = await enroll(server, 'alpha', 'chip-a')
+    const b = await enroll(server, 'beta', 'chip-b')
+    await api(server, 'POST', '/api/stats/record', { kind: 'nametag', node_id: a.node_id })
+    await api(server, 'POST', '/api/stats/record', { kind: 'nametag', node_id: a.node_id })
+    await api(server, 'POST', '/api/stats/record', { kind: 'cat', node_id: b.node_id })
+    await api(server, 'POST', '/api/stats/record', { kind: 'cat' })
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'cat', node_id: 'nope' })).status).toBe(404)
+    expect((await api(server, 'POST', '/api/stats/record', { kind: 'dino' })).status).toBe(400)
+
+    const stats = (await api(server, 'GET', '/api/stats')).json
+    expect(stats.printers[a.node_id]).toMatchObject({ printed_total: 2, printed_nametags: 2, printed_cats: 0 })
+    expect(stats.printers[b.node_id]).toMatchObject({ printed_total: 1, printed_cats: 1, printed_nametags: 0 })
+    expect(stats.unassigned).toMatchObject({ printed_total: 1, printed_cats: 1 })
+    expect(stats.total).toMatchObject({ printed_total: 4, printed_cats: 2, printed_nametags: 2 })
+    expect(stats.total).not.toHaveProperty('printed_dinos')
+  })
+
+  it('drops a printer\'s counters when the printer is deleted', async () => {
+    const a = await enroll(server, 'alpha', 'chip-a')
+    await api(server, 'POST', '/api/stats/record', { kind: 'cat', node_id: a.node_id })
+    await api(server, 'DELETE', `/api/printers/${a.node_id}`, undefined, ADMIN)
+    const stats = (await api(server, 'GET', '/api/stats')).json
+    expect(stats.printers).toEqual({})
+    expect(stats.total.printed_total).toBe(0)
   })
 })
 
@@ -347,10 +378,13 @@ describe('admin settings', () => {
   })
 
   it('resets the stats only for the admin', async () => {
+    const a = await enroll(server, 'alpha', 'chip-a')
     await api(server, 'POST', '/api/stats/record', { kind: 'cat' })
+    await api(server, 'POST', '/api/stats/record', { kind: 'cat', node_id: a.node_id })
     expect((await api(server, 'DELETE', '/api/stats')).status).toBe(401)
     expect((await api(server, 'DELETE', '/api/stats', undefined, ADMIN)).status).toBe(204)
-    expect((await api(server, 'GET', '/api/stats')).json).toMatchObject({ printed_total: 0, printed_cats: 0 })
+    const stats = (await api(server, 'GET', '/api/stats')).json
+    expect(stats.total).toMatchObject({ printed_total: 0, printed_cats: 0 })
   })
 })
 

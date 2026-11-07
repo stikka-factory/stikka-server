@@ -1,6 +1,6 @@
 // Image source management (random cat/dog, webcam, upload) and the Image
 // Options panel built on top of it.
-import * as api from './mqtt-api'
+import * as api from './api'
 import { renderPDFPageAsDataURL } from './pdf'
 import { state } from './app-state'
 import { schedulePreview } from './preview'
@@ -13,7 +13,7 @@ export function revokeSource(): void {
   }
 }
 
-async function loadRandomImage(kind: 'cat' | 'dog' | 'dino'): Promise<void> {
+async function loadRandomImage(kind: 'cat' | 'dog'): Promise<void> {
   revokeSource()
   try {
     const url = await api.fetchRandomImage(kind)

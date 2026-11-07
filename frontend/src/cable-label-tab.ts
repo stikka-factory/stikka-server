@@ -1,4 +1,4 @@
-import * as api from './mqtt-api'
+import * as api from './api'
 import { state } from './app-state'
 import { el, btn } from './dom-helpers'
 
@@ -131,7 +131,7 @@ export function buildCableLabelTab(): HTMLElement {
     try {
       const zpl = generateZPL()
       await api.sendRawZPL(selectedZPLIndex, zpl)
-      await api.recordPrint('none')
+      await api.recordPrint('none', selectedZPLIndex)
       showStatus('Cable label sent!', true)
     } catch (e) {
       showStatus('Send failed: ' + (e instanceof Error ? e.message : String(e)), false, 0)
