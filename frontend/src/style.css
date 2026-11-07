@@ -51,10 +51,12 @@ html, body {
   background: none;
   border-right: 2px solid var(--border);
   color: var(--text);
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  /* Title font: Jersey 10 is small and has only a regular weight, so it gets
+     a bigger size and no bold (which would be faked). */
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   transition: background .1s, color .1s;
 }
@@ -138,10 +140,10 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 /* ── Buttons ──────────────────────────────────────────────────────────────────────────────── */
 .btn {
   border: var(--border-width) var(--border-style) transparent;
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   transition: opacity .15s;
 }
@@ -152,8 +154,8 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 .btn-brand     { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
 .btn-outline   { background: transparent; border-color: var(--border); color: var(--border) }
 .btn-danger    { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
-.btn-small { font-size: 0.75rem }
-.btn-large { font-size: 0.85rem }
+.btn-small { font-size: 1rem }
+.btn-large { font-size: 1.3rem }
 
 /* ── Sliders ──────────────────────────────────────────────────────────────────────────────── */
 .slider-label { color: var(--dim); font-size: 0.75rem; font-weight: 700 }

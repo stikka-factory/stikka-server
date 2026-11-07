@@ -43,10 +43,10 @@ export async function handleFileUpload(file: File): Promise<void> {
 export function buildImageControls(webcam: { open: () => void }): HTMLElement {
   return section('Image Options',
     el('div', { class: 'btn-grid' },
-      btn('Get Cat', 'btn btn-small', () => loadRandomImage('cat')),
-      btn('Get Dog', 'btn btn-small', () => loadRandomImage('dog')),
-      btn('Webcam', 'btn btn-small', () => webcam.open()),
-      btn('Clear', 'btn btn-small btn-danger', () => {
+      btn('Get Cat', 'btn btn-primary', () => loadRandomImage('cat')),
+      btn('Get Dog', 'btn btn-primary', () => loadRandomImage('dog')),
+      btn('Webcam', 'btn btn-primary', () => webcam.open()),
+      btn('Clear', 'btn btn-outline', () => {
         revokeSource()
         state.imageSourceKind = 'none'
         schedulePreview()

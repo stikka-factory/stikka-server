@@ -180,11 +180,16 @@ details { overflow: hidden }
 details > *:not(summary) { padding: 0.5rem 0.75rem }
 
 /* ── Text overlay elements ────────────────────────────────────────────────────── */
-.text-elements-list { display: flex; flex-direction: column; gap: 0.75rem }
+/* Each field of a text element is its own padded row with a divider, exactly
+   like the rows of the Image Options section (details > * gets that padding
+   and divider, but here the fields sit one level deeper). Elements are
+   separated by a heavier line. */
+details > .text-elements-list { padding: 0 }
 .text-elements-list > .text-element + .text-element {
-  border-top: var(--border-width-thin) var(--border-style) var(--border-subtle);
-  padding-top: 0.75rem;
+  border-top: var(--border-width) var(--border-style) var(--border);
 }
+.text-element > * { padding: 0.5rem 0.75rem }
+.text-element > * + * { border-top: var(--border-width-thin) var(--border-style) var(--border-subtle) }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────────── */
 .btn {
