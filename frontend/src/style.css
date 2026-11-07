@@ -158,17 +158,58 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 .btn-large { font-size: 1.3rem }
 
 /* ── Sliders ──────────────────────────────────────────────────────────────────────────────── */
-.slider-label { color: var(--dim); font-size: 0.75rem; font-weight: 700 }
-.slider-value { color: var(--dim); font-size: 0.75rem; font-variant-numeric: tabular-nums }
-input[type=range] { accent-color: var(--accent) }
+.slider-label { color: var(--text); font-size: 0.75rem; font-weight: 700 }
+.slider-value { color: var(--text); font-size: 0.75rem; font-variant-numeric: tabular-nums }
+/* Rectangular, in the theme colours: a flat track with a block thumb. */
+input[type=range] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 1.4rem;
+  cursor: pointer;
+  --track-h: 6px;
+  --thumb-w: 12px;
+  --thumb-h: 1.1rem;
+}
+input[type=range]::-webkit-slider-runnable-track {
+  height: var(--track-h);
+  background: var(--border-subtle);
+  border: 0;
+  border-radius: 0;
+}
+input[type=range]::-moz-range-track {
+  height: var(--track-h);
+  background: var(--border-subtle);
+  border: 0;
+  border-radius: 0;
+}
+input[type=range]::-moz-range-progress { height: var(--track-h); background: var(--accent); border-radius: 0 }
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--thumb-w);
+  height: var(--thumb-h);
+  margin-top: calc((var(--track-h) - var(--thumb-h)) / 2);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+}
+input[type=range]::-moz-range-thumb {
+  width: var(--thumb-w);
+  height: var(--thumb-h);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+}
+input[type=range]:focus-visible { outline: var(--border-width-thin) var(--border-style) var(--border); outline-offset: 2px }
 
 /* ── Toggles ──────────────────────────────────────────────────────────────────────────── */
-.toggle { color: var(--dim) }
+.toggle { color: var(--text) }
 .toggle input[type=checkbox] { accent-color: var(--accent) }
 .toggle-text { font-size: 0.8rem; font-weight: 700 }
 
 /* ── Select rows ──────────────────────────────────────────────────────────────────────────── */
-.select-row label { color: var(--dim); font-size: 0.75rem; font-weight: 700 }
+.select-row label { color: var(--text); font-size: 0.75rem; font-weight: 700 }
 .select-row select {
   background: var(--bg-elements);
   border: var(--border-width) var(--border-style) var(--border);

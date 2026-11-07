@@ -76,7 +76,7 @@ function textElementFields(t: TextElement, isFirst: boolean, renderList: () => v
   })
 
   return el('div', { class: 'text-element' },
-    textArea,
+    el('div', {}, textArea),
     el('div', { class: 'select-row' }, el('label', {}, 'Font'), fontPicker),
     slider('Size', 8, 200, 1, t.textSize, v => { t.textSize = v; schedulePreview() }),
     ...(() => {
@@ -114,5 +114,5 @@ export function buildTextOverlaySection(): HTMLElement {
     renderList()
   })
 
-  return section('Text Overlay', listEl, addBtn)
+  return section('Text Overlay', listEl, el('div', {}, addBtn))
 }

@@ -216,7 +216,7 @@ export async function initApp(
     }
   })
 
-  const downloadBtn = btn('Download', 'btn btn-secondary btn-large', async () => {
+  const downloadBtn = btn('Download', 'btn btn-outline btn-large', async () => {
     const printer = state.printers[state.selectedPrinterIndex]
     if (!printer) { alert('Select a printer.'); return }
     downloadBtn.disabled = true

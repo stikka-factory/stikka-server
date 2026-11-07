@@ -27,8 +27,10 @@ export function buildBarcodeControls(): HTMLElement {
     schedulePreview()
   })
 
+  // Wrapped in a row so it is inset like the button rows (a direct child of
+  // the section would sit flush against its border).
   return section('Barcode',
-    dataInput,
+    el('div', {}, dataInput),
     select('Type', ['QR', 'Code128', 'Aztec', 'DataMatrix'] as const, state.barcodeType, v => { state.barcodeType = v }),
     slider('Size', 1, 10, 1, state.barcodeSize, v => { state.barcodeSize = v }),
     el('div', { class: 'select-row' }, el('label', {}, 'Label Font'), fontPicker),
