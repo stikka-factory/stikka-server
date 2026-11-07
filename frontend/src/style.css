@@ -38,18 +38,18 @@ html, body {
 /* ── GitHub ribbon ──────────────────────────────────────────────────────────── */
 .github-ribbon a {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
   font-size: large;
 }
 .github-ribbon a:hover { background: var(--primary) }
 
 /* ── Tab system ──────────────────────────────────────────────────────────────────────────── */
-.tab-bar { background: var(--primary) }
+.tab-bar { background: var(--bg-elements); border-bottom: var(--border-width) var(--border-style) var(--border) }
 .tab-btn {
   background: none;
-  border-right: 2px solid rgba(255,255,255,0.2);
-  color: rgba(255,255,255,0.75);
+  border-right: 2px solid var(--border);
+  color: var(--text);
   font-family: inherit;
   font-size: 0.8rem;
   font-weight: 700;
@@ -57,22 +57,22 @@ html, body {
   text-transform: uppercase;
   transition: background .1s, color .1s;
 }
-.tab-btn:hover { background: rgba(255,255,255,0.1); color: #fff }
-.tab-btn.active { background: var(--accent); color: #fff }
-.tab-btn-right-group { border-right: none; border-left: 2px solid rgba(255,255,255,0.2) }
+.tab-btn:hover { background: var(--bg-hover) }
+.tab-btn.active { background: var(--accent); color: var(--on-accent) }
+.tab-btn-right-group { border-right: none; border-left: 2px solid var(--border) }
 
-.theme-select-row { border-left: 2px solid rgba(255,255,255,0.2) }
-.theme-select-row label { color: rgba(255,255,255,0.75); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase }
+.theme-select-row { border-left: 2px solid var(--border) }
+.theme-select-row label { color: var(--text); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase }
 .theme-select-row select {
   background: transparent;
-  border: 2px solid rgba(255,255,255,0.4);
-  color: #fff;
+  border: 2px solid var(--border);
+  color: var(--text);
   font-family: inherit;
   font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
 }
-.theme-select-row select:hover { border-color: #fff }
+.theme-select-row select:hover { background: var(--bg-hover) }
 
 /* ── Printer select ────────────────────────────────────────────────────────────────────── */
 .printer-select {
@@ -128,7 +128,7 @@ details {
 details > * + * { border-top: var(--border-width-thin) var(--border-style) var(--border-subtle) }
 .section-title {
   font-weight: 700;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--primary);
   letter-spacing: 0.1em;
   font-size: 0.8rem;
@@ -146,11 +146,11 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 }
 .btn:disabled { opacity: 0.45 }
 .btn:not(:disabled):hover { opacity: 0.8 }
-.btn-primary   { background: var(--accent);  border-color: var(--accent);  color: #fff }
-.btn-secondary { background: var(--primary); border-color: var(--primary); color: #fff }
-.btn-brand     { background: var(--accent);  border-color: var(--accent);  color: #fff }
+.btn-primary   { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
+.btn-secondary { background: var(--primary); border-color: var(--primary); color: var(--on-accent) }
+.btn-brand     { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
 .btn-outline   { background: transparent; border-color: var(--border); color: var(--border) }
-.btn-danger    { background: var(--accent);  border-color: var(--accent);  color: #fff }
+.btn-danger    { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
 .btn-small { font-size: 0.75rem }
 .btn-large { font-size: 0.85rem }
 
@@ -204,7 +204,7 @@ input[type=range] { accent-color: var(--accent) }
 }
 .font-picker-item:last-child { border-bottom: none }
 .font-picker-item:hover { background: var(--bg-hover) }
-.font-picker-item.selected { background: var(--primary); color: #fff }
+.font-picker-item.selected { background: var(--primary); color: var(--on-accent) }
 
 /* ── Text input ──────────────────────────────────────────────────────────────────────────── */
 .text-input {

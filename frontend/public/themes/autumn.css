@@ -1,0 +1,58 @@
+/* Autumn: brown background, orange foreground.
+   Colors sampled from Styleguide.pdf (pp. 5-7). Everything except the two
+   base colors is derived from --bg/--fg with color-mix(), so a variant is
+   just a different pair. Self-contained: font URLs are relative to this file. */
+@font-face {
+  font-family: 'jersey10';
+  src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
+       url('../fonts/jersey-10-latin-400-normal.woff') format('woff'),
+       url('../fonts/jersey-10-latin-400-normal.ttf') format('truetype');
+}
+@font-face { font-family: 'Hack'; src: url('../fonts/Hack-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-style: italic; src: url('../fonts/Hack-Italic.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-weight: bold; src: url('../fonts/Hack-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Hack'; font-weight: bold; font-style: italic; src: url('../fonts/Hack-BoldItalic.ttf') format('truetype'); }
+
+:root {
+  color-scheme: dark;
+
+  --theme-bg: #523e3d;
+  --theme-fg: #f68221;
+
+  /* Brand fills carry --on-accent text (tab, buttons, section titles) */
+  --accent:    var(--theme-fg);
+  --primary:   var(--theme-fg);
+  --on-accent: var(--theme-bg);
+
+  --bg-elements: var(--theme-bg);
+  --bg-page:     var(--theme-bg);
+
+  --border: var(--theme-fg);
+  --text:   var(--theme-fg);
+  --dim:    color-mix(in srgb, var(--theme-fg) 65%, var(--theme-bg));
+
+  --border-subtle: color-mix(in srgb, var(--theme-fg) 40%, var(--theme-bg));
+  --border-faint:  color-mix(in srgb, var(--theme-fg) 22%, var(--theme-bg));
+  --bg-subtle:     color-mix(in srgb, var(--theme-fg) 8%,  var(--theme-bg));
+  --bg-hover:      color-mix(in srgb, var(--theme-fg) 16%, var(--theme-bg));
+
+  --status-ok-fg:    var(--theme-fg);
+  --status-ok-bg:    color-mix(in srgb, var(--theme-fg) 12%, var(--theme-bg));
+  --status-err-bg:   color-mix(in srgb, var(--theme-fg) 12%, var(--theme-bg));
+  --upload-hover-bg: color-mix(in srgb, var(--theme-fg) 16%, var(--theme-bg));
+
+  --code-active-line:   color-mix(in srgb, var(--theme-fg) 14%, var(--theme-bg));
+  --code-gutter-bg:     color-mix(in srgb, var(--theme-fg) 8%,  var(--theme-bg));
+  --code-gutter-active: color-mix(in srgb, var(--theme-fg) 22%, var(--theme-bg));
+  --code-bracket-bg:    color-mix(in srgb, var(--theme-fg) 32%, var(--theme-bg));
+
+  --font-mono:    'Hack', 'Courier New', monospace;
+  --font-display: 'jersey10', 'Hack', monospace;
+
+  --border-width:       2px;
+  --border-width-thin:  1px;
+  --border-width-thick: 2px;
+  --border-style: solid;
+
+  --radius: 0;
+}

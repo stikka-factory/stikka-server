@@ -2,8 +2,10 @@
 
 ## Brand colors
 
-Palette for the frontend (defined as `--color-*` variables in
-`frontend/public/themes/stikka.css`):
+Palette from `Styleguide.pdf` (p. 4). Themes in `frontend/public/themes/`
+are the six pairs from pp. 5-7 (pink, green, ice, autumn, yellow, lavender);
+each sets `--theme-bg` / `--theme-fg` and derives the other tokens with
+`color-mix()`. Palette reference:
 
 | Variable               | Value     | Notes                       |
 | ---------------------- | --------- | --------------------------- |
@@ -13,7 +15,7 @@ Palette for the frontend (defined as `--color-*` variables in
 | `--color-additional-01`| `#15ada3` | teal                        |
 | `--color-additional-02`| `#9fa4e8` | periwinkle                  |
 | `--color-additional-03`| `#c892d6` | lilac                       |
-| `--color-additional-04`| `#ee5da2` | pink; current text/buttons  |
+| `--color-additional-04`| `#ee5da2` | pink  |
 | `--color-additional-05`| `#ea6f82` | coral                       |
 | `--color-additional-06`| `#f88a30` | orange                      |
 | `--color-additional-07`| `#ffbc40` | yellow                      |
