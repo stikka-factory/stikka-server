@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 
 // Pairing codes are typed by hand into the node's setup wizard, so they use
 // an alphabet without look-alikes (no 0/O, 1/I/L) and are shown as XXX-XXX.
@@ -49,6 +49,24 @@ export function parseNodeToken(header: string | undefined): { nodeId: string; se
   const dot = token.indexOf('.')
   if (dot <= 0 || dot === token.length - 1) return null
   return { nodeId: token.slice(0, dot), secret: token.slice(dot + 1) }
+}
+
+// Admin passwords chosen in the Settings tab are stored as scrypt hashes.
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16)
+  return `scrypt$${salt.toString('hex')}$${scryptSync(password, salt, 32).toString('hex')}`
+}
+
+export function passwordMatchesHash(password: string, stored: string): boolean {
+  const [kind, saltHex, hashHex] = stored.split('$')
+  if (kind !== 'scrypt' || !saltHex || !hashHex) return false
+  const expected = Buffer.from(hashHex, 'hex')
+  const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length)
+  return timingSafeEqual(actual, expected)
+}
+
+export function bearerToken(header: string | undefined): string | null {
+  return header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : null
 }
 
 export function adminTokenMatches(header: string | undefined, adminToken: string): boolean {

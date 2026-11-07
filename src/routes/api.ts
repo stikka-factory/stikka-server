@@ -9,7 +9,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { adminTokenMatches, newPairingCode } from '../auth.js'
+import { adminTokenMatches, bearerToken, hashPassword, newPairingCode, passwordMatchesHash } from '../auth.js'
 import type { Config } from '../config.js'
 import type { Db } from '../db.js'
 import { isStatsKind, NameTakenError, type Hub } from '../hub.js'
@@ -79,9 +79,12 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   const fontsDir = path.join(config.DATA_DIR, 'fonts')
 
   const requireAdmin = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!adminTokenMatches(req.headers.authorization, config.ADMIN_TOKEN)) {
-      return reply.code(401).send({ error: 'unauthorized' })
-    }
+    // A password set in the Settings tab replaces ADMIN_TOKEN.
+    const { rows } = await db.query<{ admin_password_hash: string | null }>('select admin_password_hash from app_settings where id = 1')
+    const hash = rows[0]?.admin_password_hash
+    const token = bearerToken(req.headers.authorization)
+    const ok = hash ? token !== null && passwordMatchesHash(token, hash) : adminTokenMatches(req.headers.authorization, config.ADMIN_TOKEN)
+    if (!ok) return reply.code(401).send({ error: 'unauthorized' })
   }
 
   app.get('/api/health', async () => ({ ok: true }))
@@ -117,6 +120,13 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/api/admin/check', { preHandler: requireAdmin, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (_req, reply) =>
     reply.code(204).send(),
   )
+
+  app.put('/api/admin/password', { preHandler: requireAdmin, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = z.object({ new_password: z.string().min(12).max(200) }).safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request', message: 'The password needs at least 12 characters.' })
+    await db.query('update app_settings set admin_password_hash = $1, updated_at = now() where id = 1', [hashPassword(body.data.new_password)])
+    return reply.code(204).send()
+  })
 
   app.put('/api/settings', { preHandler: requireAdmin }, async (req, reply) => {
     const body = SettingsBody.safeParse(req.body)

@@ -363,6 +363,18 @@ describe('admin settings', () => {
     expect((await api(server, 'GET', '/api/admin/check', undefined, ADMIN)).status).toBe(204)
   })
 
+  it('changes the admin password, which replaces ADMIN_TOKEN', async () => {
+    const next = 'a-brand-new-password-123'
+    expect((await api(server, 'PUT', '/api/admin/password', { new_password: next })).status).toBe(401)
+    expect((await api(server, 'PUT', '/api/admin/password', { new_password: 'short' }, ADMIN)).status).toBe(400)
+    expect((await api(server, 'PUT', '/api/admin/password', { new_password: next }, ADMIN)).status).toBe(204)
+    expect((await api(server, 'GET', '/api/admin/check', undefined, ADMIN)).status).toBe(401)
+    expect((await api(server, 'GET', '/api/admin/check', undefined, next)).status).toBe(204)
+    // Back to the original so the other tests keep working.
+    expect((await api(server, 'PUT', '/api/admin/password', { new_password: ADMIN }, next)).status).toBe(204)
+    expect((await api(server, 'GET', '/api/admin/check', undefined, ADMIN)).status).toBe(204)
+  })
+
   it('stores hidden tabs and themes and serves them in /config.json', async () => {
     expect((await api(server, 'PUT', '/api/settings', settings)).status).toBe(401)
     expect((await api(server, 'PUT', '/api/settings', settings, ADMIN)).status).toBe(200)

@@ -320,6 +320,17 @@ export async function saveServerSettings(settings: ServerSettings): Promise<void
   await adminRequest('/api/settings', { method: 'PUT', body: JSON.stringify(settings) })
 }
 
+// Sets a new admin password and keeps this session logged in with it.
+export async function changeAdminPassword(newPassword: string): Promise<void> {
+  await adminRequest('/api/admin/password', { method: 'PUT', body: JSON.stringify({ new_password: newPassword }) })
+  adminToken = newPassword
+  try {
+    window.sessionStorage.setItem(ADMIN_KEY, newPassword)
+  } catch {
+    // Kept in memory only.
+  }
+}
+
 export async function deleteServerPrinter(nodeId: string): Promise<void> {
   await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}`, { method: 'DELETE' })
 }

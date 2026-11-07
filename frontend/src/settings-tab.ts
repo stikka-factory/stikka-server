@@ -6,6 +6,7 @@ import { THEMES } from './static-config'
 import {
   adminLogin,
   adminLogout,
+  changeAdminPassword,
   deleteServerPrinter,
   getServerPrinterEntries,
   hasAdminToken,
@@ -166,6 +167,23 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       }
     })
 
+    // ── Password ──
+    const pwInput = el('input', { type: 'password', class: 'text-input', placeholder: 'New admin password (min. 12 characters)', autocomplete: 'new-password' }) as HTMLInputElement
+    const pwInput2 = el('input', { type: 'password', class: 'text-input', placeholder: 'Repeat new password', autocomplete: 'new-password' }) as HTMLInputElement
+    const pwMsg = status()
+    const pwBtn = btn('Change password', 'btn btn-primary', async () => {
+      if (pwInput.value.length < 12) { pwMsg.set('The password needs at least 12 characters.', false); return }
+      if (pwInput.value !== pwInput2.value) { pwMsg.set('The passwords do not match.', false); return }
+      try {
+        await changeAdminPassword(pwInput.value)
+        pwInput.value = ''
+        pwInput2.value = ''
+        pwMsg.set('Password changed. It replaces the one in the server configuration.', true)
+      } catch (e) {
+        fail(pwMsg, e)
+      }
+    })
+
     root.replaceChildren(
       section('Title',
         el('p', {}, 'Shown in the header and the browser tab.'),
@@ -193,6 +211,12 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       section('Statistics',
         el('div', { class: 'settings-row' }, resetBtn),
         statsMsg.el,
+      ),
+      section('Admin password',
+        pwInput,
+        pwInput2,
+        el('div', { class: 'settings-row' }, pwBtn),
+        pwMsg.el,
       ),
       section('Session',
         el('div', { class: 'settings-row' }, btn('Log out', 'btn btn-outline', () => {
