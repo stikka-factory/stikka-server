@@ -1,6 +1,6 @@
 import * as api from './api'
 import { state } from './app-state'
-import { el, btn } from './dom-helpers'
+import { el, btn, section } from './dom-helpers'
 
 export function buildCableLabelTab(): HTMLElement {
   const isZplCompatible = (type: string): boolean => {
@@ -150,11 +150,10 @@ export function buildCableLabelTab(): HTMLElement {
       sendBtn,
     ),
     statusEl,
-    textInput1,
-    textInput2,
+    section('Text', textInput1, textInput2),
     el('div', { class: 'zpl-editor-grid' },
-      zplDisplay,
-      previewWrap,
+      section('ZPL', zplDisplay),
+      section('Preview', previewWrap),
     ),
   )
 }

@@ -13,7 +13,7 @@ import {
   resetServerStats,
   saveServerSettings,
 } from './server-client'
-import { btn, el, select, toggle } from './dom-helpers'
+import { btn, el, section, select, toggle } from './dom-helpers'
 
 export interface HideableTab {
   id: string
@@ -58,10 +58,11 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     }
     input.addEventListener('keydown', e => { if (e.key === 'Enter') void submit() })
     root.replaceChildren(
-      el('h3', {}, 'Settings'),
-      el('p', {}, 'Enter the admin password to change the site settings.'),
-      el('div', { class: 'settings-row' }, input, btn('Log in', 'btn btn-primary', () => { void submit() })),
-      msg.el,
+      section('Settings',
+        el('p', {}, 'Enter the admin password to change the site settings.'),
+        el('div', { class: 'settings-row' }, input, btn('Log in', 'btn btn-primary', () => { void submit() })),
+        msg.el,
+      ),
     )
   }
 
@@ -155,25 +156,31 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     })
 
     root.replaceChildren(
-      el('h3', {}, 'Visible tabs'),
-      el('p', {}, 'The Label and Settings tabs are always shown.'),
-      el('div', { class: 'toggle-row' }, ...tabToggles),
-      el('h3', {}, 'Themes'),
-      el('div', { class: 'toggle-row' }, ...themeToggles),
-      defaultHolder,
-      el('div', { class: 'settings-row' }, saveBtn),
-      saveMsg.el,
-      el('h3', {}, 'Unused printers'),
-      el('p', {}, 'Printers that are currently offline. Deleting one revokes it.'),
-      printersEl,
-      printerMsg.el,
-      el('h3', {}, 'Statistics'),
-      el('div', { class: 'settings-row' }, resetBtn),
-      statsMsg.el,
-      el('div', { class: 'settings-row' }, btn('Log out', 'btn btn-secondary btn-small', () => {
-        adminLogout()
-        showLogin()
-      })),
+      section('Visible tabs',
+        el('p', {}, 'The Label and Settings tabs are always shown.'),
+        el('div', { class: 'toggle-row' }, ...tabToggles),
+      ),
+      section('Themes',
+        el('div', { class: 'toggle-row' }, ...themeToggles),
+        defaultHolder,
+        el('div', { class: 'settings-row' }, saveBtn),
+        saveMsg.el,
+      ),
+      section('Unused printers',
+        el('p', {}, 'Printers that are currently offline. Deleting one revokes it.'),
+        printersEl,
+        printerMsg.el,
+      ),
+      section('Statistics',
+        el('div', { class: 'settings-row' }, resetBtn),
+        statsMsg.el,
+      ),
+      section('Session',
+        el('div', { class: 'settings-row' }, btn('Log out', 'btn btn-outline', () => {
+          adminLogout()
+          showLogin()
+        })),
+      ),
     )
   }
 

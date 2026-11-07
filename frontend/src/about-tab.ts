@@ -1,15 +1,18 @@
 import type { PrintStats } from './types'
 import * as api from './api'
 import { marked } from 'marked'
-import { el } from './dom-helpers'
+import { el, section } from './dom-helpers'
 import { getCachedServerStatsDetail, getServerPrinterEntries, onServerPrintersChanged, onServerStatsChanged } from './server-client'
 
 export function buildAboutTab(): HTMLElement {
   const connectionEl = el('div', { class: 'status-msg' })
   const statsEl = el('div', { class: 'about-stats' })
-  const readmeTitleEl = el('h3', {}, 'README')
   const readmeEl = el('div', { class: 'about-readme' })
-  const root = el('div', { class: 'tab-content' }, connectionEl, statsEl, readmeTitleEl, readmeEl)
+  const root = el('div', { class: 'tab-content' },
+    connectionEl,
+    section('Print Statistics', statsEl),
+    section('README', readmeEl),
+  )
 
   // ── Server connection ──
   function updateConnectionInfo(): void {
@@ -49,7 +52,6 @@ export function buildAboutTab(): HTMLElement {
       ))
     }
     statsEl.replaceChildren(
-      el('h3', {}, 'Print Statistics'),
       // Wide tables (many printers) scroll inside this wrapper, not the page.
       el('div', { class: 'stats-scroll' },
         el('table', { class: 'stats-table' },

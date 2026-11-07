@@ -312,11 +312,11 @@ dialog { padding: 0; max-width: 95vw }
 .tab-content ol { padding-left: 1.25rem }
 
 /* ── About tab ───────────────────────────────────────────────────────────────── */
-.about-stats { margin-bottom: 1.5rem }
+
 .stats-table { border-collapse: collapse; width: auto; min-width: 220px; margin-top: 0.5rem }
 .stats-table th, .stats-table td { padding: 0.3rem 1rem 0.3rem 0.4rem; text-align: left }
 .stats-count { text-align: right !important }
-.about-readme { margin-top: 0.5rem; padding-top: 1rem }
+.about-readme { padding-top: 0.5rem }
 .about-readme h1 { padding-left: 0.6rem; margin-bottom: 0.5rem }
 .about-readme h2 { margin: 1rem 0 0.4rem; padding-left: 0.5rem }
 .about-readme h3 { margin: 0.75rem 0 0.3rem }
@@ -436,3 +436,12 @@ hr { margin: 0.75rem 0 }
 /* ── Nametag tab ─────────────────────────────────────────────────────────────── */
 .nametag-form { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem; max-width: 40rem }
 .nametag-preview { max-height: 60vh }
+
+/* ── Sections in tabs ────────────────────────────────────────────────────────── */
+/* Tabs built from stacked sections (Settings, About, Nametag, ZPL, ...) get
+   the same spacing the Label tab's control grid has. */
+.tab-content > details + details,
+.tab-content > .zpl-editor-grid,
+.tab-content > .status-msg + details { margin-top: 0.5rem }
+.controls-col.controls-col-single { grid-template-columns: 1fr }
+.zpl-editor-grid > details { height: 100% }

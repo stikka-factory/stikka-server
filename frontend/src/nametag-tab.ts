@@ -6,7 +6,7 @@ import * as api from './api'
 import { state } from './app-state'
 import { loadFont } from './editor'
 import type { PrinterInfo } from './types'
-import { el, btn, select } from './dom-helpers'
+import { el, btn, select, section } from './dom-helpers'
 
 const DISPLAY_FONT = "jersey10, 'Hack', sans-serif"
 
@@ -210,10 +210,16 @@ export function buildNametagTab(): HTMLElement {
 
   schedulePreview()
 
+  // Same shape as the Label tab: printer row, then preview | control sections.
   return el('div', { class: 'tab-content' },
-    el('div', { class: 'zpl-toolbar' }, printerSel, printBtn),
+    el('div', { class: 'printer-row' }, printerSel, printBtn),
     statusEl,
-    el('div', { class: 'nametag-form' }, nameInput, subtitleInput, fontRow),
-    previewWrap,
+    el('hr', {}),
+    el('div', { class: 'main-grid' },
+      el('div', { class: 'preview-col' }, previewWrap),
+      el('div', { class: 'controls-col controls-col-single' },
+        section('Nametag', nameInput, subtitleInput, fontRow),
+      ),
+    ),
   )
 }

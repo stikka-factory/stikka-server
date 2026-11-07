@@ -73,10 +73,18 @@ export function select<T extends string>(
   )
 }
 
+// A bordered, collapsible section whose children are divided rows. Form
+// controls and buttons passed in directly get wrapped in a row of their own,
+// so they sit inset like the rest (a bare control would otherwise run edge to
+// edge against the section border).
+const CONTROL_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'])
 export function section(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
   const details = el('details')
   details.setAttribute('open', '')
-  details.append(el('summary', { class: 'section-title' }, title), ...children)
+  const rows = children.map(c =>
+    CONTROL_TAGS.has(c.tagName) || c.classList.contains('upload-zone') ? el('div', {}, c) : c,
+  )
+  details.append(el('summary', { class: 'section-title' }, title), ...rows)
   return details
 }
 

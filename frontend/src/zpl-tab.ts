@@ -1,6 +1,6 @@
 import * as api from './api'
 import { state } from './app-state'
-import { el, btn } from './dom-helpers'
+import { el, btn, section } from './dom-helpers'
 
 export function buildZPLTab(): HTMLElement {
   const isZplCompatible = (type: string): boolean => {
@@ -128,8 +128,8 @@ export function buildZPLTab(): HTMLElement {
     ),
     statusEl,
     el('div', { class: 'zpl-editor-grid' },
-      textarea,
-      previewWrap,
+      section('ZPL', textarea),
+      section('Preview', previewWrap),
     ),
   )
 }
