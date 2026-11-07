@@ -130,11 +130,12 @@ details {
 }
 details > * + * { border-top: var(--border-width-thin) var(--border-style) var(--border-subtle) }
 .section-title {
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-weight: 400;
   color: var(--on-accent);
   background: var(--primary);
-  letter-spacing: 0.1em;
-  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  font-size: 1.15rem;
 }
 
 /* ── Buttons ──────────────────────────────────────────────────────────────────────────────── */

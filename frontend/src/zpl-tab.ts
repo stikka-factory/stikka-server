@@ -104,7 +104,7 @@ export function buildZPLTab(): HTMLElement {
     state.rawZPL = (textarea as HTMLTextAreaElement).value
   })
 
-  const previewBtn = btn('Preview', 'btn btn-secondary btn-large', () => { void runZPLPreview() })
+  const previewBtn = btn('Preview', 'btn btn-outline btn-large', () => { void runZPLPreview() })
 
   const sendBtn = btn('Send to Printer', 'btn btn-primary btn-large', async () => {
     if (selectedZPLIndex < 0) { showStatus('No ZPL printer available.', false); return }

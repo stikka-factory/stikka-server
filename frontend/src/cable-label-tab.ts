@@ -121,7 +121,7 @@ export function buildCableLabelTab(): HTMLElement {
     updateZPLDisplay()
   })
 
-  const previewBtn = btn('Preview', 'btn btn-secondary btn-large', () => { void runPreview() })
+  const previewBtn = btn('Preview', 'btn btn-outline btn-large', () => { void runPreview() })
   const sendBtn = btn('Send to Printer', 'btn btn-primary btn-large', async () => {
     if (selectedZPLIndex < 0) { showStatus('No ZPL printer available.', false); return }
     const input1 = (textInput1 as HTMLInputElement).value.trim()
