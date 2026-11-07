@@ -348,3 +348,16 @@ hr { border: none; border-top: var(--border-width) var(--border-style) var(--bor
   overflow-x: auto;
 }
 
+
+/* ── Settings tab ──────────────────────────────────────────────────────────────────────── */
+.settings-row { display: flex; gap: 0.75rem; align-items: center; margin: 0.5rem 0 }
+.settings-grow { flex: 1 }
+.settings-input,
+.settings-row .settings-input {
+  background: transparent;
+  border: var(--border-width) var(--border-style) var(--border);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.6rem;
+}

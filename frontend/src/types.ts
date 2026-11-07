@@ -8,6 +8,10 @@ export interface AppInfo {
   cableLabelEnabled: boolean
   cableLabelZPLTemplate?: string
   textOverlayEnabled: boolean
+  // Site-wide choices an admin makes in the Settings tab (server mode only).
+  hiddenTabs?: string[]
+  hiddenThemes?: string[]
+  defaultTheme?: string | null
 }
 
 export interface StaticModeConfig {

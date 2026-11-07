@@ -3,6 +3,7 @@ import './style.css'
 import { defaultState } from './types'
 import { fetchAppInfo, fetchPrinters, fetchFonts, initTransport } from './mqtt-api'
 import { initApp } from './ui'
+import type { SiteSettings } from './settings-tab'
 import { loadStaticModeConfig, loadCustomFonts } from './static-config'
 
 async function main(): Promise<void> {
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
   let zplRawEnabled = true
   let cableLabelEnabled = false
   let textOverlayEnabled = true
+  let site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null }
 
   try {
     const [info, printers, fonts] = await Promise.all([fetchAppInfo(), fetchPrinters(), fetchFonts()])
@@ -41,6 +43,7 @@ async function main(): Promise<void> {
     zplRawEnabled = info.zplRawEnabled
     cableLabelEnabled = info.cableLabelEnabled
     textOverlayEnabled = info.textOverlayEnabled
+    site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null }
     if (info.zplExample) state.rawZPL = info.zplExample
     if (info.cableLabelZPLTemplate) state.cableLabelZPLTemplate = info.cableLabelZPLTemplate
     state.printers = printers
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
     zplRawEnabled,
     cableLabelEnabled,
     textOverlayEnabled,
+    site,
   )
 }
 

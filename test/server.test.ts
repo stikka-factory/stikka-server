@@ -323,6 +323,37 @@ describe('stats', () => {
   })
 })
 
+describe('admin settings', () => {
+  const settings = { hidden_tabs: ['fonts'], hidden_themes: ['ice'], default_theme: 'green' }
+
+  it('checks the admin password', async () => {
+    expect((await api(server, 'GET', '/api/admin/check')).status).toBe(401)
+    expect((await api(server, 'GET', '/api/admin/check', undefined, 'wrong-password-0123456789')).status).toBe(401)
+    expect((await api(server, 'GET', '/api/admin/check', undefined, ADMIN)).status).toBe(204)
+  })
+
+  it('stores hidden tabs and themes and serves them in /config.json', async () => {
+    expect((await api(server, 'PUT', '/api/settings', settings)).status).toBe(401)
+    expect((await api(server, 'PUT', '/api/settings', settings, ADMIN)).status).toBe(200)
+    const app = (await api(server, 'GET', '/config.json')).json.app
+    expect(app).toMatchObject({ hiddenTabs: ['fonts'], hiddenThemes: ['ice'], defaultTheme: 'green' })
+  })
+
+  it('rejects hiding the label or settings tab, or hiding the default theme', async () => {
+    expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['settings'] }, ADMIN)).status).toBe(400)
+    expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['label'] }, ADMIN)).status).toBe(400)
+    expect((await api(server, 'PUT', '/api/settings', { ...settings, default_theme: 'ice' }, ADMIN)).status).toBe(400)
+    expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['Bad Name!'] }, ADMIN)).status).toBe(400)
+  })
+
+  it('resets the stats only for the admin', async () => {
+    await api(server, 'POST', '/api/stats/record', { kind: 'cat' })
+    expect((await api(server, 'DELETE', '/api/stats')).status).toBe(401)
+    expect((await api(server, 'DELETE', '/api/stats', undefined, ADMIN)).status).toBe(204)
+    expect((await api(server, 'GET', '/api/stats')).json).toMatchObject({ printed_total: 0, printed_cats: 0 })
+  })
+})
+
 describe('web app config', () => {
   it('serves /config.json in server mode', async () => {
     const res = await api(server, 'GET', '/config.json')

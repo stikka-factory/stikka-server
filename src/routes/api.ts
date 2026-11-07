@@ -1,6 +1,7 @@
 // Endpoints the web app talks to. Printing, fonts, stats and pairing a new
 // printer stay open to anyone with the link, as they are today; managing an
-// already-enrolled node (rename, revoke, pin location) needs ADMIN_TOKEN.
+// already-enrolled node (rename, revoke, pin location), the site settings and
+// resetting the stats need ADMIN_TOKEN.
 
 import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
@@ -30,6 +31,25 @@ const JobBody = z.object({
 })
 
 const StatsBody = z.object({ kind: z.string() })
+
+// Tab and theme ids are short slugs the frontend defines (it ignores unknown
+// ones), so the server only checks their shape. 'label' and 'settings' can't
+// be hidden: that would lock everyone, the admin included, out of the app.
+const Slug = z.string().regex(/^[a-z0-9-]{1,40}$/)
+const SettingsBody = z
+  .object({
+    hidden_tabs: z.array(Slug).max(30),
+    hidden_themes: z.array(Slug).max(50),
+    default_theme: Slug.nullable(),
+  })
+  .refine(b => !b.hidden_tabs.some(t => t === 'label' || t === 'settings'), { message: 'label and settings tabs cannot be hidden' })
+  .refine(b => b.default_theme === null || !b.hidden_themes.includes(b.default_theme), { message: 'default theme cannot be hidden' })
+
+interface SettingsRow {
+  hidden_tabs: string[]
+  hidden_themes: string[]
+  default_theme: string | null
+}
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
 
@@ -61,9 +81,15 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
 
   app.get('/api/health', async () => ({ ok: true }))
 
+  const loadSettings = async (): Promise<SettingsRow> => {
+    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme from app_settings where id = 1')
+    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null }
+  }
+
   // The web app reads its settings from /config.json. Served from env here
   // instead of a file written at deploy time, as GitHub Pages needed.
   app.get('/config.json', async (_req, reply) => {
+    const settings = await loadSettings()
     const appSettings = {
       name: config.APP_NAME,
       subtitle: config.APP_SUBTITLE,
@@ -72,8 +98,29 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
       cableLabelEnabled: config.APP_CABLE_LABEL_ENABLED,
       cableLabelZPLTemplate: config.APP_CABLE_LABEL_ZPL_TEMPLATE,
       textOverlayEnabled: config.APP_TEXT_OVERLAY_ENABLED,
+      hiddenTabs: settings.hidden_tabs,
+      hiddenThemes: settings.hidden_themes,
+      defaultTheme: settings.default_theme,
     }
     return reply.header('cache-control', 'no-store').send({ mode: 'server', app: appSettings })
+  })
+
+  // ── Admin ──────────────────────────────────────────────────────────────
+
+  // Lets the Settings tab check a typed password before showing its controls.
+  // Rate-limited so it can't be used to guess ADMIN_TOKEN quickly.
+  app.get('/api/admin/check', { preHandler: requireAdmin, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (_req, reply) =>
+    reply.code(204).send(),
+  )
+
+  app.put('/api/settings', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = SettingsBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request', message: body.error.issues[0]?.message })
+    await db.query(
+      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, updated_at = now() where id = 1',
+      [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme],
+    )
+    return loadSettings()
   })
 
   app.get('/api/ws', { websocket: true }, async socket => {
@@ -168,6 +215,11 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   // ── Stats ──────────────────────────────────────────────────────────────
 
   app.get('/api/stats', async () => hub.getStats())
+
+  app.delete('/api/stats', { preHandler: requireAdmin }, async (_req, reply) => {
+    await hub.resetStats()
+    return reply.code(204).send()
+  })
 
   app.post('/api/stats/record', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = StatsBody.safeParse(req.body)

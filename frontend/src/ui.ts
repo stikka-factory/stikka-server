@@ -8,7 +8,7 @@
 
 import type { AppState, PrinterInfo } from './types'
 import { renderLabel, loadAllFonts } from './editor'
-import { saveTheme, applyTheme, isTheme, THEMES, type Theme } from './static-config'
+import { saveTheme, applyTheme, getStoredTheme, isTheme, THEMES, type Theme } from './static-config'
 import * as api from './mqtt-api'
 import { state, setAppState } from './app-state'
 import { setPreviewCanvas, schedulePreview } from './preview'
@@ -21,6 +21,7 @@ import { buildCableLabelTab } from './cable-label-tab'
 import { buildESP32FlasherTab } from './esp32-flasher-tab'
 import { buildFontsTab } from './fonts-tab'
 import { buildAboutTab } from './about-tab'
+import { buildSettingsTab, type SiteSettings } from './settings-tab'
 import { el, select, btn } from './dom-helpers'
 
 // Lowercase, dashes instead of anything else — used to match a printer name
@@ -43,6 +44,7 @@ export async function initApp(
   zplRawEnabled = true,
   cableLabelEnabled = false,
   textOverlayEnabled = true,
+  site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null },
 ): Promise<void> {
   setAppState(initialState)
   await loadAllFonts(state.fonts)
@@ -235,15 +237,35 @@ export async function initApp(
   })
 
   // ── Tab system ──
-  const allTabs: Array<{ name: string; panel: HTMLElement }> = [
-    { name: 'Label',   panel: el('div', { class: 'tab-panel active', id: 'tab-label' }) },
-    ...(zplRawEnabled ? [{ name: 'Raw ZPL', panel: el('div', { class: 'tab-panel', id: 'tab-zpl' }) }] : []),
-    ...(cableLabelEnabled ? [{ name: 'Cable Label', panel: el('div', { class: 'tab-panel', id: 'tab-cable' }) }] : []),
-    { name: 'About', panel: el('div', { class: 'tab-panel', id: 'tab-about' }) },
-    { name: 'ESP32 Flasher', panel: el('div', { class: 'tab-panel', id: 'tab-esp32-flasher' }) },
-    { name: 'Fonts', panel: el('div', { class: 'tab-panel', id: 'tab-fonts' }) },
+  // Tabs an admin can hide from the Settings tab, by stable id. Label and
+  // Settings are always shown so nobody (the admin included) gets locked out.
+  const hidden = new Set(site.hiddenTabs)
+  const hideableTabs = [
+    ...(zplRawEnabled ? [{ id: 'raw-zpl', name: 'Raw ZPL' }] : []),
+    ...(cableLabelEnabled ? [{ id: 'cable-label', name: 'Cable Label' }] : []),
+    { id: 'about', name: 'About' },
+    { id: 'esp32-flasher', name: 'ESP32 Flasher' },
+    { id: 'fonts', name: 'Fonts' },
   ]
-  const rightTabNames = new Set(['ESP32 Flasher', 'Fonts'])
+  const tabDefs: Array<{ id: string; name: string; panelId: string }> = [
+    { id: 'label', name: 'Label', panelId: 'tab-label' },
+    { id: 'raw-zpl', name: 'Raw ZPL', panelId: 'tab-zpl' },
+    { id: 'cable-label', name: 'Cable Label', panelId: 'tab-cable' },
+    { id: 'about', name: 'About', panelId: 'tab-about' },
+    { id: 'esp32-flasher', name: 'ESP32 Flasher', panelId: 'tab-esp32-flasher' },
+    { id: 'fonts', name: 'Fonts', panelId: 'tab-fonts' },
+    { id: 'settings', name: 'Settings', panelId: 'tab-settings' },
+  ]
+  const tabEnabled = (id: string): boolean => {
+    if (id === 'raw-zpl') return zplRawEnabled && !hidden.has(id)
+    if (id === 'cable-label') return cableLabelEnabled && !hidden.has(id)
+    if (id === 'settings') return api.isServerMode()
+    return !hidden.has(id) || id === 'label'
+  }
+  const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
+    .filter(t => tabEnabled(t.id))
+    .map((t, i) => ({ name: t.name, panel: el('div', { class: 'tab-panel' + (i === 0 ? ' active' : ''), id: t.panelId }) }))
+  const rightTabNames = new Set(['ESP32 Flasher', 'Fonts', 'Settings'])
   const firstRightTabIndex = allTabs.findIndex(t => rightTabNames.has(t.name))
   const tabBtns: HTMLButtonElement[] = []
   const tabPanels = allTabs.map(t => t.panel)
@@ -268,8 +290,18 @@ export async function initApp(
 
   // ── Theme control ──
   const themeAttr = document.documentElement.dataset.theme
-  const currentTheme = (isTheme(themeAttr) ? themeAttr : 'pink') as Theme
-  const themeSelect = select<Theme>('Theme', [...THEMES], currentTheme, v => {
+  // Admins can hide themes and set the default (Settings tab). A visitor who
+  // never chose one gets the default; one whose choice was hidden falls back.
+  const allowedThemes = THEMES.filter(t => !site.hiddenThemes.includes(t))
+  const fallbackTheme: Theme = isTheme(site.defaultTheme) && allowedThemes.includes(site.defaultTheme)
+    ? site.defaultTheme
+    : allowedThemes[0] ?? 'pink'
+  let currentTheme: Theme = isTheme(themeAttr) ? themeAttr : 'pink'
+  if (getStoredTheme() === null || !allowedThemes.includes(currentTheme)) {
+    currentTheme = fallbackTheme
+    applyTheme(currentTheme)
+  }
+  const themeSelect = select<Theme>('Theme', [...allowedThemes], currentTheme, v => {
     applyTheme(v)
     saveTheme(v)
   })
@@ -304,12 +336,14 @@ export async function initApp(
   )
 
   // ── Other tabs ──
-  const getPanel = (id: string) => tabPanels.find(p => p.id === id)!
-  if (zplRawEnabled) getPanel('tab-zpl').append(buildZPLTab())
-  if (cableLabelEnabled) getPanel('tab-cable').append(buildCableLabelTab())
-  getPanel('tab-esp32-flasher').append(buildESP32FlasherTab())
-  getPanel('tab-about').append(buildAboutTab())
-  getPanel('tab-fonts').append(buildFontsTab())
+  // A hidden tab has no panel, so each builder only runs when its tab exists.
+  const getPanel = (id: string) => tabPanels.find(p => p.id === id)
+  getPanel('tab-zpl')?.append(buildZPLTab())
+  getPanel('tab-cable')?.append(buildCableLabelTab())
+  getPanel('tab-esp32-flasher')?.append(buildESP32FlasherTab())
+  getPanel('tab-about')?.append(buildAboutTab())
+  getPanel('tab-fonts')?.append(buildFontsTab())
+  getPanel('tab-settings')?.append(buildSettingsTab(hideableTabs, site))
 
   // ── Root structure ──
   appEl.innerHTML = ''
@@ -327,7 +361,7 @@ export async function initApp(
       ...(appSubtitle ? [el('div', { class: 'header-subtitle' }, appSubtitle)] : []),
     ),
     el('main', { class: 'app-main' },
-      el('div', { class: 'tab-bar' }, ...tabBtns, ...(THEMES.length > 1 ? [themeSelect] : [])),
+      el('div', { class: 'tab-bar' }, ...tabBtns, ...(allowedThemes.length > 1 ? [themeSelect] : [])),
       ...tabPanels,
     ),
   )

@@ -475,6 +475,14 @@ export class Hub {
     await this.db.query(`delete from jobs where created_at < now() - interval '30 days'`)
   }
 
+  async resetStats(): Promise<void> {
+    await this.db.query(
+      `update print_stats set printed_total = 0, printed_cats = 0, printed_dogs = 0, printed_dinos = 0,
+         printed_uploaded_images = 0, printed_webcam_images = 0, printed_without_image = 0, updated_at = now() where id = 1`,
+    )
+    this.broadcast({ type: 'stats.updated', stats: await this.getStats() })
+  }
+
   // Called by the browser after a successful print, same as the
   // record_print() RPC it called on Supabase.
   async recordPrint(kind: StatsKind): Promise<void> {

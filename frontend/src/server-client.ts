@@ -244,6 +244,83 @@ export async function recordServerPrint(kind: string): Promise<void> {
   })
 }
 
+// ── Admin (Settings tab) ─────────────────────────────────────────────────
+// The admin password is the server's ADMIN_TOKEN. It lives in sessionStorage
+// only, so closing the tab logs out, and is sent as a bearer token.
+
+const ADMIN_KEY = 'stikka_admin_token'
+
+function readAdminToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(ADMIN_KEY)
+  } catch {
+    return null
+  }
+}
+
+let adminToken: string | null = readAdminToken()
+
+export function hasAdminToken(): boolean {
+  return adminToken !== null
+}
+
+export function adminLogout(): void {
+  adminToken = null
+  try {
+    window.sessionStorage.removeItem(ADMIN_KEY)
+  } catch {
+    // sessionStorage unavailable: the in-memory token is already cleared.
+  }
+}
+
+export async function adminLogin(password: string): Promise<void> {
+  try {
+    await request('/api/admin/check', { headers: { authorization: `Bearer ${password}` } })
+  } catch (e) {
+    throw new Error(e instanceof Error && e.message === 'unauthorized' ? 'Wrong admin password.' : String(e instanceof Error ? e.message : e))
+  }
+  adminToken = password
+  try {
+    window.sessionStorage.setItem(ADMIN_KEY, password)
+  } catch {
+    // Kept in memory only.
+  }
+}
+
+async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!adminToken) throw new Error('Not logged in.')
+  try {
+    return await request<T>(path, {
+      ...init,
+      headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), authorization: `Bearer ${adminToken}` },
+    })
+  } catch (e) {
+    if (e instanceof Error && e.message === 'unauthorized') {
+      adminLogout()
+      throw new Error('Admin password rejected. Log in again.')
+    }
+    throw e
+  }
+}
+
+export interface ServerSettings {
+  hidden_tabs: string[]
+  hidden_themes: string[]
+  default_theme: string | null
+}
+
+export async function saveServerSettings(settings: ServerSettings): Promise<void> {
+  await adminRequest('/api/settings', { method: 'PUT', body: JSON.stringify(settings) })
+}
+
+export async function deleteServerPrinter(nodeId: string): Promise<void> {
+  await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}`, { method: 'DELETE' })
+}
+
+export async function resetServerStats(): Promise<void> {
+  await adminRequest('/api/stats', { method: 'DELETE' })
+}
+
 export async function fetchServerFonts(): Promise<FontInfo[]> {
   const { fonts } = await request<{ fonts: Array<{ name: string; url: string }> }>('/api/fonts')
   return fonts.map(f => ({ name: f.name, path: url(f.url) }))

@@ -29,6 +29,9 @@ function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
       cableLabelEnabled: raw.app?.cableLabelEnabled ?? true,
       cableLabelZPLTemplate: raw.app?.cableLabelZPLTemplate ?? '^XA\n^FO35,365^AAB,30^FD^FS\n^FO75,365^AAB,30^FD^FS\n\n^FO120,365^AAR,30^FD^FS\n^FO160,365^AAR,30^FD^FS\n^XZ',
       textOverlayEnabled: raw.app?.textOverlayEnabled ?? true,
+      hiddenTabs: raw.app?.hiddenTabs ?? [],
+      hiddenThemes: raw.app?.hiddenThemes ?? [],
+      defaultTheme: raw.app?.defaultTheme ?? null,
     },
     mqtt: {
       brokerURL: raw.mqtt?.brokerURL ?? '',
@@ -89,6 +92,16 @@ export function saveCustomFont(font: FontInfo): void {
 // preference happens in index.html's inline bootstrap script (it has to run
 // before first paint, earlier than any bundled module) -- saveTheme() here
 // just needs to agree with it on the storage key and value shape.
+// The theme this browser's visitor picked, or null if they never chose one.
+export function getStoredTheme(): Theme | null {
+  try {
+    const v = window.localStorage.getItem(THEME_KEY)
+    return isTheme(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
 export function saveTheme(theme: Theme): void {
   window.localStorage.setItem(THEME_KEY, theme)
 }
