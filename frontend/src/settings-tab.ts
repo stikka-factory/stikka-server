@@ -24,6 +24,8 @@ export interface SiteSettings {
   hiddenTabs: string[]
   hiddenThemes: string[]
   defaultTheme: string | null
+  title: string
+  subtitle: string
 }
 
 function status(): { el: HTMLElement; set: (msg: string, ok: boolean) => void } {
@@ -97,17 +99,26 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     }))
     renderDefault()
 
+    // ── Title ──
+    const titleInput = el('input', { type: 'text', class: 'text-input', placeholder: 'Title', maxlength: '60', autocomplete: 'off' }) as HTMLInputElement
+    titleInput.value = current.title
+    const subtitleInput = el('input', { type: 'text', class: 'text-input', placeholder: 'Subtitle (optional)', maxlength: '120', autocomplete: 'off' }) as HTMLInputElement
+    subtitleInput.value = current.subtitle
+
     const saveMsg = status()
     const saveBtn = btn('Save', 'btn btn-primary', async () => {
       if (shownThemes.size === 0) { saveMsg.set('Show at least one theme.', false); return }
+      if (!titleInput.value.trim()) { saveMsg.set('The title cannot be empty.', false); return }
       const settings = {
         hidden_tabs: hideable.filter(t => !shownTabs.has(t.id)).map(t => t.id),
         hidden_themes: THEMES.filter(t => !shownThemes.has(t)),
         default_theme: defaultTheme,
+        title: titleInput.value.trim(),
+        subtitle: subtitleInput.value.trim(),
       }
       try {
         await saveServerSettings(settings)
-        current = { hiddenTabs: settings.hidden_tabs, hiddenThemes: settings.hidden_themes, defaultTheme: settings.default_theme }
+        current = { hiddenTabs: settings.hidden_tabs, hiddenThemes: settings.hidden_themes, defaultTheme: settings.default_theme, title: settings.title, subtitle: settings.subtitle }
         saveMsg.set('Saved. Visitors see the change after reloading the page.', true)
       } catch (e) {
         fail(saveMsg, e)
@@ -156,6 +167,11 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     })
 
     root.replaceChildren(
+      section('Title',
+        el('p', {}, 'Shown in the header and the browser tab.'),
+        titleInput,
+        subtitleInput,
+      ),
       section('Visible tabs',
         el('p', {}, 'The Label and Settings tabs are always shown.'),
         el('div', { class: 'toggle-row' }, ...tabToggles),
@@ -163,6 +179,9 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       section('Themes',
         el('div', { class: 'toggle-row' }, ...themeToggles),
         defaultHolder,
+      ),
+      section('Save',
+        el('p', {}, 'Saves the title, visible tabs and themes.'),
         el('div', { class: 'settings-row' }, saveBtn),
         saveMsg.el,
       ),

@@ -45,7 +45,7 @@ export async function initApp(
   zplRawEnabled = true,
   cableLabelEnabled = false,
   textOverlayEnabled = true,
-  site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null },
+  site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null, title: appName, subtitle: appSubtitle },
 ): Promise<void> {
   setAppState(initialState)
   await loadAllFonts(state.fonts)

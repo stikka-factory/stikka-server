@@ -312,6 +312,8 @@ export interface ServerSettings {
   hidden_tabs: string[]
   hidden_themes: string[]
   default_theme: string | null
+  title: string
+  subtitle: string
 }
 
 export async function saveServerSettings(settings: ServerSettings): Promise<void> {

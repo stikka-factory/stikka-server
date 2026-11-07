@@ -1,24 +1,40 @@
-## Overview 
+## Overview
 
-Webservice to remotely print on label printers spread all over the galaxy with the power of IoT and AI (buzzwords for investors)
-
+Webservice to remotely print on label printers spread all over the galaxy with the power of IoT and AI (buzzwords for investors).
 
 ## How to print stuff
 
-COMMING SOON
+1. Pick a printer at the top of the **Label** tab. Only printers that are online can be chosen.
+2. Make a label:
+   - **Image:** get a cat, a dog, a webcam shot, or upload your own. Crop, rotate, and adjust levels, contrast and dithering until the preview looks right.
+   - **Text overlay:** add as many text lines as you like, each with its own font, size, alignment, offset and rotation.
+   - **Barcode:** QR, Code128, Aztec or DataMatrix, placed anywhere on the label.
+3. Hit **Print**. The job goes to the server, which hands it to the printer.
+
+Other tabs:
+
+| Tab | What it does |
+|---|---|
+| Nametag | "HELLO my name is" labels with a name and an optional second line |
+| Raw ZPL | Send hand-written ZPL to a Zebra printer |
+| Cable Label | Two-line labels for cables, wrapped around the cable |
+| About | This page, plus the print statistics |
+| ESP32 Flasher | Flash a board and pair a new printer |
+| Fonts | Upload fonts to use on labels |
+| Settings | Admin only: title, visible tabs, themes, unused printers, statistics |
 
 ## Architecture
 
-* One central Webapp for printing with a db for settings, seen printers and fonts.
+* One central server hosts this web app and keeps the settings, known printers, fonts and statistics in a database.
 * Each printer has an ESP32 connected to it.
-* Communication between the printers and Webapp is done over MQTT.
-   1. Each printer publishes its status on `/pintername/status/` with the settings done in the ESP32 Firmware.
-   2. When a printer is announced and online it's shown in the dropdown.
-   3. Printjobs are sent to `/pintername/command/` which the printer is subscribed to.
+* The ESP32 dials **out** to the server over a secure WebSocket, so nothing has to be opened at the printer's site.
+   1. A printer reports its status to the server. While it is connected it shows up in the printer list.
+   2. Print jobs are queued on the server and offered to the printer, which downloads the payload and prints it.
+   3. A printer that stops answering is marked offline. An admin can delete offline printers in the Settings tab.
 
 ### Supported boards
 
-- ESP32-S3 DevKitC-1 N16R8 ([AliExpress example](https://www.aliexpress.com/item/1005012092039320.html)) be sure to get the N16R8 version (Enough RAM for images needed)
+- ESP32-S3 DevKitC-1 N16R8 ([AliExpress example](https://www.aliexpress.com/item/1005012092039320.html)) be sure to get the N16R8 version (enough RAM for images needed)
 
 ### Supported printers
 
@@ -27,36 +43,31 @@ COMMING SOON
 | Zebra / ZPL | Network | Printer connected to the same network as the ESP32 (not recommended) |
 | Zebra / ZPL | USB | Printer connected to the USB-B port of the printer |
 | Brother QL | USB | Printer connected to the USB-B port of the printer |
-| Seiko SPL | USB | Printer connected to the USB-B port of the printer |
-
+| Seiko SLP | USB | Printer connected to the USB-B port of the printer |
 
 ### ESP32 Firmware
 
-Bridge firmware source: [github.com/stikka-factory/stikka-esp32](https://github.com/stikka-factory/stikka-esp32) — WebUI-configurable firmware for the ESP32-S3 N16R8 module that connects it to Stikka-MQTT.
-
+Firmware source: [github.com/stikka-factory/stikka-esp32](https://github.com/stikka-factory/stikka-esp32), a WebUI-configurable firmware for the ESP32-S3 N16R8 module that connects it to this server.
 
 ## Printer setup
 
 ### Add a new printer
 
-1. On the ESP32 board there are 2 open solder jumper, they need to be bridged.
-2. Connect to USB port mamed **COM** for flashing.
-3. Flash the ESP using the ESP32 Flasher tab on [stikka-factory.github.io/stikka-mqtt](https://stikka-factory.github.io/stikka-mqtt/).
+1. On the ESP32 board there are 2 open solder jumpers, they need to be bridged.
+2. Connect to the USB port named **COM** for flashing.
+3. Flash the ESP using the **ESP32 Flasher** tab of this app.
 4. If the ESP32 isn't connected to a known network, it makes its own named `Stikka-XXXXXX`.
-5. Connect to it using password `stikkaesp32`.
-6. The WebUI is on IP `1.2.3.4`. It should lead you through the setup process.
-   - MQTT settings for [stikka-factory.github.io/stikka-mqtt](https://stikka-factory.github.io/stikka-mqtt/) are already set up.
-   - After setting the WLAN or changing the printer typ the ESP32 restarts.
-7. Don't forget to give it a name, the default name is ignored.
-8. The ESP32 webUI should be reachable under `<name>.local` (slugified: **Test_Brother** becomes `test-brother.local`)
+5. Connect to it using the password `stikkaesp32`.
+6. The WebUI is on IP `1.2.3.4`. It leads you through the setup process:
+   - Pick the Wi-Fi network. After setting the WLAN or changing the printer type the ESP32 restarts.
+   - Get a **pairing code** with the *Add a Printer* button in the ESP32 Flasher tab and enter it together with this server's address. Codes work once and expire after 15 minutes.
+7. Don't forget to give the printer a name, the default name is ignored.
+8. The ESP32 WebUI is reachable under `<name>.local` (slugified: **Test_Brother** becomes `test-brother.local`).
 
 ### Updating the printer
 
-Updating can be done using the Firmware tab on the ESP32 WebUI (download firmware.bin from the ESP32 Flasher tab) or using the ESP32 Flasher.
+Use the Firmware tab on the ESP32 WebUI (download firmware.bin from the ESP32 Flasher tab) or flash it again with the ESP32 Flasher. Pairing the same board again keeps its name and statistics.
 
 ### Removing a printer
 
-There's no manual "forget" step either — a printer drops off the list on its own once it stops publishing status for 5 minutes straight (powered off, disconnected, etc).
-
-
-
+A printer that has gone offline stays in the list of known printers. An admin can delete it in the **Settings** tab, which also revokes its access.

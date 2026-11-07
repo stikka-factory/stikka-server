@@ -41,6 +41,9 @@ const SettingsBody = z
     hidden_tabs: z.array(Slug).max(30),
     hidden_themes: z.array(Slug).max(50),
     default_theme: Slug.nullable(),
+    // Header text. Omitted = leave as is, null = back to the APP_* env value.
+    title: z.string().trim().min(1).max(60).nullable().optional(),
+    subtitle: z.string().trim().max(120).nullable().optional(),
   })
   .refine(b => !b.hidden_tabs.some(t => t === 'label' || t === 'settings'), { message: 'label and settings tabs cannot be hidden' })
   .refine(b => b.default_theme === null || !b.hidden_themes.includes(b.default_theme), { message: 'default theme cannot be hidden' })
@@ -49,6 +52,8 @@ interface SettingsRow {
   hidden_tabs: string[]
   hidden_themes: string[]
   default_theme: string | null
+  title: string | null
+  subtitle: string | null
 }
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
@@ -82,8 +87,8 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/api/health', async () => ({ ok: true }))
 
   const loadSettings = async (): Promise<SettingsRow> => {
-    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme from app_settings where id = 1')
-    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null }
+    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle from app_settings where id = 1')
+    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null }
   }
 
   // The web app reads its settings from /config.json. Served from env here
@@ -91,8 +96,8 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/config.json', async (_req, reply) => {
     const settings = await loadSettings()
     const appSettings = {
-      name: config.APP_NAME,
-      subtitle: config.APP_SUBTITLE,
+      name: settings.title ?? config.APP_NAME,
+      subtitle: settings.subtitle ?? config.APP_SUBTITLE,
       zplExample: config.APP_ZPL_EXAMPLE,
       zplRawEnabled: config.APP_ZPL_RAW_ENABLED,
       cableLabelEnabled: config.APP_CABLE_LABEL_ENABLED,
@@ -116,9 +121,12 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.put('/api/settings', { preHandler: requireAdmin }, async (req, reply) => {
     const body = SettingsBody.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'invalid_request', message: body.error.issues[0]?.message })
+    const old = await loadSettings()
     await db.query(
-      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, updated_at = now() where id = 1',
-      [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme],
+      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, updated_at = now() where id = 1',
+      [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme,
+        body.data.title === undefined ? old.title : body.data.title,
+        body.data.subtitle === undefined ? old.subtitle : body.data.subtitle],
     )
     return loadSettings()
   })

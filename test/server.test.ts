@@ -370,6 +370,18 @@ describe('admin settings', () => {
     expect(app).toMatchObject({ hiddenTabs: ['fonts'], hiddenThemes: ['ice'], defaultTheme: 'green' })
   })
 
+  it('lets the admin set the title and subtitle, and falls back when cleared', async () => {
+    const base = { hidden_tabs: [], hidden_themes: [], default_theme: null }
+    expect((await api(server, 'PUT', '/api/settings', { ...base, title: 'Party Labels', subtitle: 'Stick it' }, ADMIN)).status).toBe(200)
+    expect((await api(server, 'GET', '/config.json')).json.app).toMatchObject({ name: 'Party Labels', subtitle: 'Stick it' })
+    // Leaving them out keeps them.
+    await api(server, 'PUT', '/api/settings', base, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.name).toBe('Party Labels')
+    expect((await api(server, 'PUT', '/api/settings', { ...base, title: '   ' }, ADMIN)).status).toBe(400)
+    await api(server, 'PUT', '/api/settings', { ...base, title: null, subtitle: null }, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.name).not.toBe('Party Labels')
+  })
+
   it('rejects hiding the label or settings tab, or hiding the default theme', async () => {
     expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['settings'] }, ADMIN)).status).toBe(400)
     expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['label'] }, ADMIN)).status).toBe(400)
