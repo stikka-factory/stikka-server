@@ -50,7 +50,15 @@ html, body { height: 100% }
    sideways -- narrower than that and it's a bug in that descendant, not a
    reason to let the entire site scroll horizontally. */
 html, body { overflow-x: clip }
-.app-main { max-width: 1800px; margin: 0 auto; padding: 1rem }
+.app-main {
+  max-width: 1800px;
+  margin: 0 auto;
+  padding: 1rem;
+  /* Notched phones (needs viewport-fit=cover in index.html) */
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
 
 /* ── Tab system ──────────────────────────────────────────────────────────────── */
 /* Six tab buttons plus the theme select don't fit a phone-width screen --
@@ -63,7 +71,14 @@ html, body { overflow-x: clip }
   gap: 0;
   margin-bottom: 1rem;
   overflow-x: auto;
+  /* Stays reachable while scrolling a long tab; swipes smoothly on touch. */
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
+.tab-bar::-webkit-scrollbar { display: none }
 .tab-btn {
   border: none;
   padding: 0.7rem 1.4rem;
@@ -105,7 +120,7 @@ html, body { overflow-x: clip }
 /* ── Main content grid ───────────────────────────────────────────────────────── */
 .main-grid {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: clamp(300px, 28vw, 420px) 1fr;
   gap: 1rem;
   align-items: start;
 }
@@ -150,7 +165,8 @@ html, body { overflow-x: clip }
 }
 .controls-col > details { height: 100% }
 @media (max-width: 1100px) { .controls-col { grid-template-columns: repeat(3, 1fr) } }
-@media (max-width: 700px)  { .controls-col { grid-template-columns: 1fr } }
+@media (max-width: 900px)  { .controls-col { grid-template-columns: repeat(2, 1fr) } }
+@media (max-width: 600px)  { .controls-col { grid-template-columns: 1fr } }
 
 /* ── Section (details/summary) ───────────────────────────────────────────────── */
 details { overflow: hidden }
@@ -335,3 +351,75 @@ hr { margin: 0.75rem 0 }
 .scan-result-info { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0 }
 .scan-result-conn { word-break: break-all }
 .btn-sm { padding: 0.3rem 0.7rem; white-space: nowrap; flex-shrink: 0 }
+
+/* ── Responsive ──────────────────────────────────────────────────────────────── */
+/* Breakpoints: 1100 (layout columns, above), 900 (tablet), 600 (phone),
+   420 (small phone). Touch rules key off input type, not width, so a small
+   desktop window isn't given oversized controls. */
+
+@media (max-width: 900px) {
+  .app-main { padding-top: 0.5rem }
+  .tab-btn { padding: 0.65rem 1rem }
+}
+
+@media (max-width: 600px) {
+  /* The corner ribbon would sit on top of the title and the tab bar. */
+  .github-ribbon { display: none }
+  .app-header { padding: 0.75rem 1rem }
+  .header-title { letter-spacing: 0.04em; overflow-wrap: anywhere }
+  .app-main { padding-left: max(0.6rem, env(safe-area-inset-left)); padding-right: max(0.6rem, env(safe-area-inset-right)) }
+
+  /* Printer picker on its own line, action buttons share the next one. */
+  .printer-row > .printer-select, .zpl-toolbar > .printer-select { flex: 1 1 100%; min-width: 0 }
+  .printer-row > .btn, .zpl-toolbar > .btn { flex: 1 1 0 }
+
+  .preview-col { padding: 0.5rem }
+  .preview-canvas { max-height: 40vh }
+  .zpl-textarea { height: 45vh }
+  .config-editor-wrap { max-height: 45vh }
+
+  .btn-large { padding: 0.55rem 1rem }
+  .btn-row > .btn { flex: 1 1 auto }
+
+  .webcam-dialog, .zpl-dialog { padding: 1rem }
+  .webcam-actions { flex-wrap: wrap }
+  .webcam-actions > .btn { flex: 1 1 auto }
+
+  .pairing-code { font-size: 1.5rem; overflow-wrap: anywhere }
+  .stats-table { width: 100% }
+
+  /* Settings tab */
+  .settings-row { flex-wrap: wrap }
+  .settings-row .settings-input { flex: 1 1 100%; min-width: 0 }
+  .settings-row > .btn { flex: 1 1 auto }
+}
+
+@media (max-width: 420px) {
+  .slider-row { grid-template-columns: 84px 1fr 40px; gap: 0.35rem }
+  .btn-grid { grid-template-columns: repeat(2, 1fr) }
+  .btn { white-space: normal; text-align: center }
+  .select-row { flex-wrap: wrap }
+  .select-row label { flex: 1 1 100% }
+  .scan-result-item { flex-direction: column; align-items: stretch }
+  .tab-btn { padding: 0.6rem 0.8rem }
+  .theme-select-row { padding: 0 0.6rem }
+}
+
+/* Touch devices: finger-sized targets, and >=16px form text so iOS doesn't
+   zoom the page when an input is focused. */
+@media (pointer: coarse) {
+  .btn, .tab-btn, .section-title, .font-picker-item, .font-picker-label { min-height: 44px }
+  .toggle { min-height: 36px }
+  .toggle input[type=checkbox] { width: 20px; height: 20px }
+  input[type=range] { min-height: 32px }
+  input:not([type=range]):not([type=checkbox]):not([type=file]), select, textarea { font-size: max(16px, 1rem) }
+}
+
+@media (hover: none) {
+  /* No hover on touch: don't leave a hovered look stuck after a tap. */
+  .tab-btn:hover:not(.active) { background: none }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-btn { transition: none }
+}
