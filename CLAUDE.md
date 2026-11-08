@@ -3,7 +3,7 @@
 ## Brand colors
 
 Palette from `Styleguide.pdf` (p. 4). Themes in `frontend/public/themes/`
-are the six pairs from pp. 5-7 (pink, green, ice, autumn, yellow, lavender);
+are the six pairs from pp. 5-7 (pink, green, ice, autumn, yellow, lavender), plus five dark variants on the styleguide black (night-pink, night-green, night-ice, night-yellow, night-lavender);
 each sets `--theme-bg` / `--theme-fg` and derives the other tokens with
 `color-mix()`. Palette reference:
 

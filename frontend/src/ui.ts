@@ -22,6 +22,7 @@ import { buildESP32FlasherTab } from './esp32-flasher-tab'
 import { buildFontsTab } from './fonts-tab'
 import { buildAboutTab } from './about-tab'
 import { buildNametagTab } from './nametag-tab'
+import { buildCitizenTab } from './citizen-tab'
 import { buildSettingsTab, type SiteSettings } from './settings-tab'
 import { el, select, btn } from './dom-helpers'
 
@@ -235,6 +236,7 @@ export async function initApp(
   const hidden = new Set(site.hiddenTabs)
   const hideableTabs = [
     { id: 'nametag', name: 'Nametag' },
+    { id: 'citizen', name: '40c3 Citizen' },
     ...(zplRawEnabled ? [{ id: 'raw-zpl', name: 'Raw ZPL' }] : []),
     ...(cableLabelEnabled ? [{ id: 'cable-label', name: 'Cable Label' }] : []),
     { id: 'about', name: 'About' },
@@ -244,6 +246,7 @@ export async function initApp(
   const tabDefs: Array<{ id: string; name: string; panelId: string }> = [
     { id: 'label', name: 'Label', panelId: 'tab-label' },
     { id: 'nametag', name: 'Nametag', panelId: 'tab-nametag' },
+    { id: 'citizen', name: '40c3 Citizen', panelId: 'tab-citizen' },
     { id: 'raw-zpl', name: 'Raw ZPL', panelId: 'tab-zpl' },
     { id: 'cable-label', name: 'Cable Label', panelId: 'tab-cable' },
     { id: 'about', name: 'About', panelId: 'tab-about' },
@@ -333,6 +336,7 @@ export async function initApp(
   // A hidden tab has no panel, so each builder only runs when its tab exists.
   const getPanel = (id: string) => tabPanels.find(p => p.id === id)
   getPanel('tab-nametag')?.append(buildNametagTab())
+  getPanel('tab-citizen')?.append(buildCitizenTab())
   getPanel('tab-zpl')?.append(buildZPLTab())
   getPanel('tab-cable')?.append(buildCableLabelTab())
   getPanel('tab-esp32-flasher')?.append(buildESP32FlasherTab())

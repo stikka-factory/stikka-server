@@ -63,3 +63,29 @@ body="${body%,}"
 } > "$INDEX_FILE"
 
 echo "Wrote $count font entries to $INDEX_FILE"
+
+# ── 40c3 Citizen parts ───────────────────────────────────────────────────────
+# Same idea for the face editor: list the part SVGs in
+# frontend/public/assets/Citizens/<Category>/ into assets/Citizens/index.json,
+# so adding or deleting an SVG needs no code change.
+CITIZENS_DIR="$SCRIPT_DIR/../frontend/public/assets/Citizens"
+if [[ -d "$CITIZENS_DIR" ]]; then
+  cats=(Bodies Heads Hair Eyes Noses Mouths Deco)
+  out='{"parts":{'
+  first=1
+  for cat in "${cats[@]}"; do
+    files=""
+    if [[ -d "$CITIZENS_DIR/$cat" ]]; then
+      while IFS= read -r f; do
+        [[ -n "$files" ]] && files+=','
+        files+="\"$(json_escape "$f")\""
+      done < <(find "$CITIZENS_DIR/$cat" -maxdepth 1 -type f -iname '*.svg' -printf '%f\n' | sort -V)
+    fi
+    [[ $first -eq 0 ]] && out+=','
+    first=0
+    out+="\"$cat\":[$files]"
+  done
+  out+='}}'
+  printf '%s\n' "$out" > "$CITIZENS_DIR/index.json"
+  echo "Wrote part index to $CITIZENS_DIR/index.json"
+fi

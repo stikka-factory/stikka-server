@@ -11,6 +11,11 @@ export const THEMES = [
   'autumn',
   'yellow',
   'lavender',
+  'night-pink',
+  'night-green',
+  'night-ice',
+  'night-yellow',
+  'night-lavender',
 ] as const
 export type Theme = (typeof THEMES)[number]
 
