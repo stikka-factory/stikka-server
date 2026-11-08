@@ -437,6 +437,16 @@ hr { margin: 0.75rem 0 }
 .nametag-form { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem; max-width: 40rem }
 .nametag-preview { max-height: 60vh }
 
+/* ── 40c3 Citizen tab ────────────────────────────────────────────────────────── */
+.citizen-canvas { max-height: 70vh; touch-action: none; cursor: grab }
+.citizen-canvas:active { cursor: grabbing }
+.citizen-hint { font-size: 0.8rem; opacity: 0.7; margin-top: 0.5rem }
+.citizen-part-row { border: 1px solid transparent; border-radius: 4px }
+.citizen-part-row label { cursor: pointer }
+.citizen-part-active { border-color: var(--color-additional-04, #ee5da2) }
+.citizen-btn-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem }
+.citizen-disabled > :not(.citizen-selected) { opacity: 0.4; pointer-events: none }
+
 /* ── Sections in tabs ────────────────────────────────────────────────────────── */
 /* Tabs built from stacked sections (Settings, About, Nametag, ZPL, ...) get
    the same spacing the Label tab's control grid has. */
