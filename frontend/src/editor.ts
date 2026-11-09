@@ -189,7 +189,7 @@ function toGrayscale(data: Uint8ClampedArray, width: number, height: number): vo
   }
 }
 
-function floydSteinbergDither(
+export function floydSteinbergDither(
   data: Uint8ClampedArray,
   width: number,
   height: number,

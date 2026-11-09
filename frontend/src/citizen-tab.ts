@@ -3,10 +3,15 @@
 // and every part can be moved, scaled, rotated and flipped on a canvas. The
 // result goes to the Label tab ("Send to Label") for dithering, text and printing.
 
+import { floydSteinbergDither } from './editor'
 import { el, btn, slider, resetSlider, toggle, section } from './dom-helpers'
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizens/`
-const BG = '#2D3F2A'
+const BG_BASE = [0x2d, 0x3f, 0x2a] // #2D3F2A at 100 %
+const BG_DEFAULT_PCT = 100
+// Background colour at `pct` percent of the base brightness (0 = black, 300 = washed out).
+const bgColor = (pct: number): string =>
+  `rgb(${BG_BASE.map(v => Math.min(255, Math.round((v * pct) / 100))).join(',')})`
 const SIZE = 1000 // square working canvas
 const STORE_KEY = 'citizen40c3-v1'
 
@@ -29,7 +34,7 @@ const CATS: Category[] = [
 // x, y: centre as a fraction of the canvas; w: width as a fraction of the canvas;
 // ar: the SVG's height/width.
 interface Placed { file: string; x: number; y: number; w: number; ar: number; rot: number; flip: boolean }
-interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null }
+interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null; bg?: number }
 
 const imgCache = new Map<string, Promise<{ img: HTMLImageElement; ar: number }>>()
 
@@ -67,7 +72,7 @@ const partLabel = (file: string): string => file.replace(/\.svg$/i, '')
 
 // Paints the face (background + parts, back to front) onto a SIZE x SIZE canvas.
 async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: string | null): Promise<void> {
-  g.fillStyle = BG
+  g.fillStyle = bgColor(saved.bg ?? BG_DEFAULT_PCT)
   g.fillRect(0, 0, SIZE, SIZE)
   for (const key of saved.order) {
     const p = saved.parts[key]
@@ -106,11 +111,20 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   canvas.width = canvas.height = SIZE
   const g = canvas.getContext('2d')!
   let painting = false
+  let previewing = false
   let again = false
   async function repaint(): Promise<void> {
     if (painting) { again = true; return }
     painting = true
-    try { await paintFace(g, saved, saved.active) } catch (e) { console.warn('Citizen paint failed:', e) }
+    try {
+      await paintFace(g, saved, previewing ? null : saved.active)
+      if (previewing) {
+        // Same 1-bit conversion the Label tab prints with.
+        const img = g.getImageData(0, 0, SIZE, SIZE)
+        floydSteinbergDither(img.data, SIZE, SIZE)
+        g.putImageData(img, 0, 0)
+      }
+    } catch (e) { console.warn('Citizen paint failed:', e) }
     painting = false
     if (again) { again = false; void repaint() }
   }
@@ -128,6 +142,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       }
       if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) saved.order = d.order
       saved.active = d.active && saved.parts[d.active] ? d.active : null
+      if (typeof d.bg === 'number') saved.bg = d.bg
     } catch { /* ignore a corrupt save */ }
   }
 
@@ -257,6 +272,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   }
   let drag: { dx: number; dy: number } | null = null
   canvas.addEventListener('pointerdown', e => {
+    if (previewing) return
     const pt = toCanvas(e)
     saved.active = hit(pt)
     syncUI()
@@ -281,7 +297,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   canvas.addEventListener('pointercancel', endDrag)
   canvas.addEventListener('wheel', e => {
     const p = active()
-    if (!p) return
+    if (!p || previewing) return
     e.preventDefault()
     if (e.shiftKey) p.rot = Math.round(((p.rot + (e.deltaY < 0 ? 5 : -5) + 540) % 360) - 180)
     else p.w = Math.min(1, Math.max(0.02, p.w * (e.deltaY < 0 ? 1.05 : 1 / 1.05)))
@@ -289,7 +305,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   }, { passive: false })
   canvas.addEventListener('keydown', e => {
     const p = active()
-    if (!p) return
+    if (!p || previewing) return
     const step = e.shiftKey ? 0.01 : 0.002
     const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
     if (moves[e.key]) { p.x += moves[e.key][0]; p.y += moves[e.key][1] }
@@ -327,18 +343,32 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     syncUI(); persist(); void repaint()
   })
 
+  const bgRow = slider('Brightness (%)', 0, 300, 5, saved.bg ?? BG_DEFAULT_PCT, v => {
+    saved.bg = v
+    persist()
+    void repaint()
+  })
+  const previewBtn = btn('Preview', 'btn btn-outline btn-large', () => {
+    previewing = !previewing
+    previewBtn.textContent = previewing ? 'Edit' : 'Preview'
+    canvas.style.pointerEvents = previewing ? 'none' : ''
+    canvas.classList.toggle('citizen-previewing', previewing)
+    void repaint()
+  })
+
   // Parts come from the generated index.json, so the lists fill in async.
   void loadIndex().then(idx => {
     index = idx
     buildPickers()
     restore()
+    resetSlider(bgRow, saved.bg ?? BG_DEFAULT_PCT)
     syncUI()
     void repaint()
   })
   void repaint() // background-only canvas until the parts load
 
   return el('div', { class: 'tab-content' },
-    el('div', { class: 'printer-row' }, downloadBtn, sendBtn),
+    el('div', { class: 'printer-row' }, previewBtn, downloadBtn, sendBtn),
     statusEl,
     el('hr', {}),
     el('div', { class: 'main-grid' },
@@ -349,6 +379,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       el('div', { class: 'controls-col controls-col-single' },
         section('Parts', partsBox, clearBtn),
         section('Selected part', controlsBox),
+        section('Background', bgRow),
       ),
     ),
   )

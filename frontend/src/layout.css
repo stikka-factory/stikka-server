@@ -440,6 +440,7 @@ hr { margin: 0.75rem 0 }
 /* ── 40c3 Citizen tab ────────────────────────────────────────────────────────── */
 .citizen-canvas { max-height: 70vh; touch-action: none; cursor: grab }
 .citizen-canvas:active { cursor: grabbing }
+.citizen-previewing { image-rendering: pixelated }
 .citizen-hint { font-size: 0.8rem; opacity: 0.7; margin-top: 0.5rem }
 .citizen-part-row { border: 1px solid transparent; border-radius: 4px }
 .citizen-part-row label { cursor: pointer }
