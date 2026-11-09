@@ -444,7 +444,6 @@ hr { margin: 0.75rem 0 }
 .citizen-part-row { border: 1px solid transparent; border-radius: 4px }
 .citizen-part-row label { cursor: pointer }
 .citizen-part-active { border-color: var(--color-additional-04, #ee5da2) }
-.citizen-btn-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem }
 .citizen-disabled > :not(.citizen-selected) { opacity: 0.4; pointer-events: none }
 
 /* ── Sections in tabs ────────────────────────────────────────────────────────── */

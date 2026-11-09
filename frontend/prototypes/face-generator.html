@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Citizens Face Generator (prototype)</title>
+<style>
+  @font-face { font-family: jersey10; src: url('../public/fonts/jersey-10-latin-400-normal.woff2') format('woff2'); }
+  :root { --bg:#f4f4f2; --fg:#1a1a1a; --card:#fff; --line:#d6d6d2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --card:#222; --line:#444; } }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px system-ui, sans-serif; }
+  h1 { font-size:18px; margin:0 0 12px; }
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
+  @media (max-width:800px) { .wrap { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  canvas { width:100%; height:auto; display:block; background:#fff; border:1px solid var(--line); image-rendering:auto; }
+  .row { display:grid; grid-template-columns:70px 1fr auto auto; gap:6px; align-items:center; margin:4px 0; }
+  .row.simple { grid-template-columns:90px 1fr; }
+  select, input, button { font:inherit; padding:4px 6px; }
+  button { cursor:pointer; }
+  .big { width:100%; padding:10px; font-size:15px; margin-bottom:8px; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  hr { border:0; border-top:1px solid var(--line); margin:10px 0; }
+  .status { font-size:12px; opacity:.7; margin-top:6px; min-height:1em; }
+</style>
+</head>
+<body>
+<h1>Citizens face generator (prototype)</h1>
+<div class="wrap">
+  <div class="card"><canvas id="cv"></canvas><div class="status" id="status"></div></div>
+  <div class="card">
+    <div class="row simple"><label>Name</label><input id="name" value="Tillo"></div>
+    <button class="big" id="reset">Reset parts to name's face</button>
+    <hr>
+    <div id="parts"></div>
+    <hr>
+    <div class="row simple"><label>Label</label>
+      <select id="aspect"><option value="0.6">Endless (0.6)</option><option value="0.5">Wide (0.5)</option><option value="0.75">Compact (0.75)</option></select></div>
+    <div class="row simple"><label>Colour</label>
+      <select id="mode"><option value="bw">1-bit dithered (printer)</option><option value="gray">Grayscale</option></select></div>
+    <div class="row simple"><label>Layer</label>
+      <select id="layer"><option value="behind">Text over face</option><option value="front">Face over text</option></select></div>
+    <div class="row simple"><label>Face X</label><input id="fx" type="range" min="0.1" max="0.9" step="0.01" value="0.2"></div>
+    <div class="row simple"><label>Face size</label><input id="fs" type="range" min="0.4" max="1.6" step="0.01" value="1"></div>
+    <div class="btns"><button id="png">Download PNG</button></div>
+  </div>
+</div>
+
+<script>
+const BASE = '../public/assets/Citizens/'
+// Order = draw order (back to front). Files are discovered at load by probing
+// <File>0..MAX_PROBE, so deleting/adding SVGs needs no code change (gaps are fine).
+const MAX_PROBE = 40
+const CATS = [
+  { key:'Bodies', file:'Body',  none:false },
+  { key:'Heads',  file:'Head',  none:false },
+  { key:'Hair',   file:'Hair',  none:true  },
+  { key:'Eyes',   file:'Eyes',  none:false },
+  { key:'Noses',  file:'Nose',  none:true  },
+  { key:'Mouths', file:'Mouth', none:false },
+]
+
+// Placement relative to the head box (hw x hh, centred at 0,0).
+//   w: part width as a fraction of head width (or h: height as fraction of head height)
+//   cy: vertical centre as fraction of head height from head centre (-0.5 top .. +0.5 bottom)
+//   dx: horizontal offset (fraction of head width)
+const LAYOUT = {
+  Bodies: { w:1.15, anchor:'top',    cy: 0.42 },  // cy = where the part's TOP sits
+  Heads:  { w:1.0,  anchor:'center', cy: 0 },
+  Hair:   { w:1.0,  anchor:'bottom', cy:-0.18 },  // cy = where the part's BOTTOM sits
+  Eyes:   { w:0.62, anchor:'center', cy:-0.05 },
+  Noses:  { h:0.26, anchor:'center', cy: 0.12 },
+  Mouths: { w:0.42, anchor:'center', cy: 0.28 },
+}
+
+const GREEN = '#6ab143', WHITE = '#fffbff'
+const GRAY = '#8f8f8f' // luminance of GREEN (face parts)
+const FRAME_GRAY = '#555555' // nametag frame, deliberately different from GRAY
+
+const $ = id => document.getElementById(id)
+const cv = $('cv'), ctx = cv.getContext('2d')
+const state = {}      // key -> index or -1 (none)
+const rawCache = new Map(), imgCache = new Map()
+
+// FNV-1a + avalanche -> stable 32-bit hash of a string.
+function hash32(str){ let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) } h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); return (h ^ h >>> 16) >>> 0 }
+
+// Rendezvous hashing: each file scores hash(name|cat|file); highest wins. Removing or
+// adding assets only changes faces whose winner was removed / that the new file beats.
+function pick(cat, name){
+  let best = -1, bestScore = -1
+  for (const i of cat.files) { const sc = hash32(`${name}|${cat.key}|${cat.file}${i}`); if (sc > bestScore) { bestScore = sc; best = i } }
+  return best
+}
+function faceFor(name){
+  const out = {}
+  for (const c of CATS) {
+    if (!c.files.length) { out[c.key] = -1; continue }
+    // optional parts: ~30 % chance of none, also decided by the name
+    out[c.key] = c.none && hash32(`${name}|${c.key}|none`) % 100 < 30 ? -1 : pick(c, name)
+  }
+  return out
+}
+
+async function discover(){
+  await Promise.all(CATS.map(async c => {
+    const hits = await Promise.all(Array.from({ length: MAX_PROBE }, async (_, i) => {
+      try { const r = await fetch(fileUrl(c, i)); if (!r.ok) return -1; const t = await r.text(); if (!t.includes('<svg')) return -1; rawCache.set(fileUrl(c, i), Promise.resolve(t)); return i } catch { return -1 }
+    }))
+    c.files = hits.filter(i => i >= 0)
+  }))
+}
+
+function mulberry32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1|a); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14) >>> 0) / 4294967296 } }
+
+function fileUrl(cat, i){ return `${BASE}${cat.key}/${cat.file}${i}.svg` }
+
+async function loadRaw(url){
+  if (!rawCache.has(url)) rawCache.set(url, fetch(url).then(r => { if(!r.ok) throw new Error(url+' '+r.status); return r.text() }))
+  return rawCache.get(url)
+}
+
+// Three tones only (plus FRAME_GRAY for the tag itself). Source SVGs use up to three
+// colours: green (-> GRAY), off-white (-> WHITE) and unclassed/dark (-> BLACK).
+const TONES = [ { name:'black', lum:0, hex:'#000000' }, { name:'gray', lum:1, hex:GRAY }, { name:'white', lum:2, hex:'#ffffff' } ]
+const SRC = { black:0, green:1, white:2 } // source colour -> tone index it maps to by default
+
+function sourcesIn(txt){
+  const s = new Set()
+  if (/#6ab143/i.test(txt)) s.add(SRC.green)
+  if (/#fffbff/i.test(txt)) s.add(SRC.white)
+  if (/#12110f/i.test(txt)) s.add(SRC.black)
+  // shapes with no class/fill fall back to the SVG default (black)
+  if (/<(path|polygon|circle|rect|ellipse|polyline|line)\b(?![^>]*\b(class|fill)=)/i.test(txt)) s.add(SRC.black)
+  return [...s].sort((x, y) => x - y)
+}
+
+// Maps each source colour to a tone index. `back` = tone index of what is underneath
+// (null for the head itself). Only remaps when a colour would equal the backdrop.
+function toneMap(srcs, back){
+  const m = { 0:0, 1:1, 2:2 }
+  if (back === null || !srcs.includes(back)) return m
+  const avail = [0, 1, 2].filter(t => t !== back)
+  if (srcs.length === 1) { // single colour: take the most contrasting free tone
+    m[srcs[0]] = avail.reduce((x, y) => Math.abs(y - back) > Math.abs(x - back) ? y : x)
+  } else if (srcs.length === 2) { // keep dark-stays-darker ordering
+    m[srcs[0]] = avail[0]; m[srcs[1]] = avail[1]
+  } else { // 3 colours: swap the clashing one for its nearest free neighbour
+    m[back] = back === 1 ? 0 : 1
+  }
+  return m
+}
+
+// Returns {img, vw, vh, tone}. `back` is the head's dominant tone (null when loading the
+// head). Colours are swapped in the SVG text so each part stays style-isolated.
+async function loadPart(cat, i, back){
+  const url = fileUrl(cat, i)
+  const key = `${url}|${back}`
+  if (!imgCache.has(key)) imgCache.set(key, (async () => {
+    let txt = await loadRaw(url)
+    const m = toneMap(sourcesIn(txt), back)
+    const hex = t => TONES[t].hex
+    txt = txt.replace(/#6ab143/gi, hex(m[SRC.green])).replace(/#fffbff/gi, hex(m[SRC.white])).replace(/#12110f/gi, hex(m[SRC.black]))
+    txt = txt.replace(/<svg\b/, `<svg fill="${hex(m[SRC.black])}"`) // default fill for unclassed shapes
+    const mm = txt.match(/viewBox="[\d.\-]+ [\d.\-]+ ([\d.]+) ([\d.]+)"/)
+    const vw = +mm[1], vh = +mm[2]
+    const img = new Image()
+    img.src = URL.createObjectURL(new Blob([txt], { type:'image/svg+xml' }))
+    await img.decode()
+    return { img, vw, vh, tone: back === null ? dominantTone(img, vw, vh) : null }
+  })())
+  return imgCache.get(key)
+}
+
+// Tone index covering the most opaque pixels of the image.
+function dominantTone(img, vw, vh){
+  const W = 64, H = Math.max(1, Math.round(W * vh / vw))
+  const c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H)
+  const d = g.getImageData(0, 0, W, H).data, n = [0, 0, 0]
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i+3] < 128) continue
+    const lum = d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114
+    n[lum < 71 ? 0 : lum < 199 ? 1 : 2]++
+  }
+  return n.indexOf(Math.max(...n))
+}
+
+// Draws the face centred at (cx, cy) with head width `hw`. Returns bounding box used.
+async function drawFace(g, cx, cy, hw){
+  const head = await loadPart(CATS[1], state.Heads, null)
+  const hh = hw * head.vh / head.vw
+  for (const cat of CATS) {
+    const idx = state[cat.key]
+    if (idx < 0) continue
+    const L = LAYOUT[cat.key]
+    const p = cat.key === 'Heads' ? head : await loadPart(cat, idx, head.tone)
+    const w = L.w ? hw * L.w : hh * L.h * p.vw / p.vh
+    const h = w * p.vh / p.vw
+    const y0 = cy + L.cy * hh
+    const top = L.anchor === 'top' ? y0 : L.anchor === 'bottom' ? y0 - h : y0 - h / 2
+    g.drawImage(p.img, cx - w / 2, top, w, h)
+  }
+}
+
+function fitText(g, text, family, maxW, maxH){
+  g.font = `100px ${family}`
+  return Math.max(6, Math.min(maxH, 100 * maxW / (g.measureText(text).width || 1)))
+}
+function text(g, t, family, cx, cy, maxW, maxH){
+  g.font = `${fitText(g, t, family, maxW, maxH)}px ${family}`
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, cx, cy)
+}
+
+let rendering = false, again = false
+async function render(){
+  if (rendering) { again = true; return }
+  rendering = true
+  try {
+    await document.fonts.load('40px jersey10')
+    const bw = $('mode').value === 'bw'
+    const LW = 1200, LH = Math.round(LW * +$('aspect').value)
+    cv.width = LW; cv.height = LH
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, LW, LH)
+
+    // Same geometry as nametag-tab.ts renderNametag().
+    const pad = LH * 0.03, line = LH * 0.03
+    const x = pad, y = pad, w = LW - 2*pad, h = LH - 2*pad
+    const bandH = h * 0.38
+    // Frame + header band in their own gray, drawn on a layer so it can be dithered like the face.
+    const frame = document.createElement('canvas'); frame.width = LW; frame.height = LH
+    const fg = frame.getContext('2d')
+    fg.strokeStyle = FRAME_GRAY; fg.lineWidth = line
+    fg.strokeRect(x + line/2, y + line/2, w - line, h - line)
+    fg.fillStyle = FRAME_GRAY; fg.fillRect(x, y, w, bandH)
+    if (bw) dither(fg, LW, LH)
+    ctx.drawImage(frame, 0, 0)
+
+    const drawHeader = () => {
+      ctx.fillStyle = '#fff'
+      text(ctx, 'HELLO', 'jersey10, monospace', x + w/2, y + bandH*0.4, w*0.8, bandH*0.55)
+      text(ctx, 'my name is', 'jersey10, monospace', x + w/2, y + bandH*0.82, w*0.6, bandH*0.22)
+    }
+    const drawFaceNow = async () => {
+      // Face sits in the band, overflowing downward into the name area.
+      // Default size fits the whole stack (deco..body) inside the band.
+      const hw = bandH * 0.6 * +$('fs').value
+      const cx = x + w * +$('fx').value, cy = y + bandH / 2 + hw * 0.15
+      // Draw to an offscreen layer so 1-bit thresholding only touches the face.
+      const layer = document.createElement('canvas'); layer.width = LW; layer.height = LH
+      const lg = layer.getContext('2d')
+      await drawFace(lg, cx, cy, hw)
+      if (bw) dither(lg, LW, LH)
+      ctx.drawImage(layer, 0, 0)
+    }
+
+    if ($('layer').value === 'front') { drawHeader(); await drawFaceNow() }
+    else { await drawFaceNow(); drawHeader() }
+
+    // Name area (mirrors nametag-tab.ts).
+    ctx.fillStyle = '#000'
+    text(ctx, $('name').value || 'Your name', 'sans-serif', x + w/2, y + bandH + (h - bandH)/2, w*0.88, (h - bandH)*0.7)
+    $('status').textContent = CATS.map(c => `${c.file}${state[c.key] < 0 ? '–' : state[c.key]}`).join('  ')
+  } catch (e) {
+    $('status').textContent = 'Error: ' + e.message
+    console.error(e)
+  } finally {
+    rendering = false
+    if (again) { again = false; render() }
+  }
+}
+
+// 8x8 Bayer ordered dither: grays print as a stable dot pattern, black/white stay solid.
+const BAYER = (() => { let m = [[0]]; while (m.length < 8) { const n = m.length, r = []; for (let y = 0; y < 2*n; y++) { r.push([]); for (let x = 0; x < 2*n; x++) r[y].push(4 * m[y % n][x % n] + [[0,2],[3,1]][Math.floor(y/n)][Math.floor(x/n)]) } m = r } return m })()
+function dither(g, W, H){
+  const d = g.getImageData(0, 0, W, H), p = d.data
+  const px = Math.max(1, Math.round(W / 600)) // dot size so the pattern is visible in preview
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y*W + x) * 4
+    if (p[i+3] < 128) { p[i+3] = 0; continue }
+    const lum = p[i]*0.299 + p[i+1]*0.587 + p[i+2]*0.114
+    const t = (BAYER[Math.floor(y/px) % 8][Math.floor(x/px) % 8] + 0.5) * 4
+    const v = lum < t ? 0 : 255
+    p[i] = p[i+1] = p[i+2] = v; p[i+3] = 255
+  }
+  g.putImageData(d, 0, 0)
+}
+
+// Face comes from the name; manual select changes are overrides until the name changes.
+function applyName(){ Object.assign(state, faceFor($('name').value.trim().toLowerCase())); syncSelects(); render() }
+
+const selects = {}
+function buildControls(){
+  for (const c of CATS) {
+    const row = document.createElement('div'); row.className = 'row'
+    const lab = document.createElement('label'); lab.textContent = c.key
+    const sel = document.createElement('select')
+    if (c.none) sel.add(new Option('none', -1))
+    for (const i of c.files) sel.add(new Option(`${c.file} ${i}`, i))
+    sel.onchange = () => { state[c.key] = +sel.value; render() }
+    const prev = document.createElement('button'); prev.textContent = '‹'
+    const next = document.createElement('button'); next.textContent = '›'
+    const step = d => { const opts = [...(c.none ? [-1] : []), ...c.files]; state[c.key] = opts[(opts.indexOf(state[c.key]) + d + opts.length) % opts.length]; syncSelects(); render() }
+    prev.onclick = () => step(-1); next.onclick = () => step(1)
+    row.append(lab, sel, prev, next); $('parts').append(row)
+    selects[c.key] = sel
+  }
+}
+function syncSelects(){ for (const c of CATS) selects[c.key].value = state[c.key] }
+
+$('reset').onclick = applyName
+$('name').oninput = applyName
+for (const id of ['aspect','mode','layer','fx','fs']) $(id).oninput = render
+$('png').onclick = () => { const a = document.createElement('a'); a.download = 'nametag-face.png'; a.href = cv.toDataURL('image/png'); a.click() }
+
+discover().then(() => { buildControls(); applyName() })
+</script>
+</body>
+</html>

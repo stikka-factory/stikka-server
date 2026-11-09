@@ -336,7 +336,14 @@ export async function initApp(
   // A hidden tab has no panel, so each builder only runs when its tab exists.
   const getPanel = (id: string) => tabPanels.find(p => p.id === id)
   getPanel('tab-nametag')?.append(buildNametagTab())
-  getPanel('tab-citizen')?.append(buildCitizenTab())
+  getPanel('tab-citizen')?.append(buildCitizenTab(dataURL => {
+    // Hand the face to the Label tab as its source image, then switch to it.
+    revokeSource()
+    state.sourceImageURL = dataURL
+    state.imageSourceKind = 'upload'
+    schedulePreview()
+    tabBtns[0].click()
+  }))
   getPanel('tab-zpl')?.append(buildZPLTab())
   getPanel('tab-cable')?.append(buildCableLabelTab())
   getPanel('tab-esp32-flasher')?.append(buildESP32FlasherTab())

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Citizens Face Editor</title>
+<style>
+  :root { --bg:#f4f4f2; --fg:#1a1a1a; --card:#fff; --line:#d6d6d2; --accent:#e0245e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --card:#222; --line:#444; } }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px system-ui, sans-serif; }
+  h1 { font-size:18px; margin:0 0 12px; }
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:16px; align-items:start; }
+  @media (max-width:800px) { .wrap { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  canvas { width:100%; height:auto; display:block; background:#2D3F2A; border:1px solid var(--line); touch-action:none; cursor:grab; }
+  canvas.dragging { cursor:grabbing; }
+  select, input, button { font:inherit; padding:4px 6px; }
+  button { cursor:pointer; }
+  .part { display:grid; grid-template-columns:70px 1fr; gap:6px; align-items:center; margin:3px 0; padding:3px 4px; border-radius:6px; border:1px solid transparent; }
+  .part.active { border-color:var(--accent); }
+  .part label { cursor:pointer; font-weight:500; }
+  .ctl { display:grid; grid-template-columns:62px 1fr 52px; gap:6px; align-items:center; margin:4px 0; }
+  .ctl output { font-variant-numeric:tabular-nums; text-align:right; font-size:12px; opacity:.75; }
+  .row { display:grid; grid-template-columns:70px 1fr; gap:6px; align-items:center; margin:4px 0; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  hr { border:0; border-top:1px solid var(--line); margin:10px 0; }
+  h2 { font-size:13px; margin:0 0 6px; text-transform:uppercase; letter-spacing:.04em; opacity:.7; }
+  .hint { font-size:12px; opacity:.7; margin-top:6px; line-height:1.4; }
+  .off { opacity:.4; pointer-events:none; }
+</style>
+</head>
+<body>
+<h1>Citizens face editor</h1>
+<div class="wrap">
+  <div class="card">
+    <canvas id="cv" tabindex="0"></canvas>
+    <div class="hint">Click a part to select it · drag to move · wheel to scale · Shift+wheel to rotate · arrow keys nudge · Delete removes it.</div>
+  </div>
+  <div class="card">
+    <h2>Parts</h2>
+    <div id="parts"></div>
+    <hr>
+    <h2 id="selTitle">Selected part</h2>
+    <div id="sel" class="off">
+      <div class="ctl"><label>X</label><input id="cx" type="range" min="0" max="1" step="0.001"><output id="ox"></output></div>
+      <div class="ctl"><label>Y</label><input id="cy" type="range" min="0" max="1" step="0.001"><output id="oy"></output></div>
+      <div class="ctl"><label>Scale</label><input id="cs" type="range" min="0.02" max="1" step="0.001"><output id="os"></output></div>
+      <div class="ctl"><label>Rotate</label><input id="cr" type="range" min="-180" max="180" step="1"><output id="or"></output></div>
+      <div class="btns">
+        <label><input type="checkbox" id="cf"> Flip</label>
+        <button id="front">Forward</button><button id="back">Backward</button>
+        <button id="rst">Reset part</button>
+      </div>
+    </div>
+    <hr>
+    <div class="btns"><button id="clear">Clear all</button><button id="png">Download PNG</button></div>
+  </div>
+</div>
+
+<script>
+const BASE = '../public/assets/Citizens/'
+const MAX_PROBE = 40               // files are discovered by probing <File>0..39, gaps are fine
+const LW = 1000, LH = 1000       // square face canvas
+const STORE = 'face-editor-v2'
+
+// Draw order, back to front. Every part is optional (none or exactly one per category).
+const CATS = [
+  { key:'Bodies', file:'Body',  files:[], def:{ w:1.15, anchor:'top',    cy: 0.42 } },
+  { key:'Heads',  file:'Head',  files:[], def:{ w:1.0,  anchor:'center', cy: 0 } },
+  { key:'Hair',   file:'Hair',  files:[], def:{ w:1.0,  anchor:'bottom', cy:-0.18 } },
+  { key:'Eyes',   file:'Eyes',  files:[], def:{ w:0.62, anchor:'center', cy:-0.05 } },
+  { key:'Noses',  file:'Nose',  files:[], def:{ h:0.26, anchor:'center', cy: 0.12 } },
+  { key:'Mouths', file:'Mouth', files:[], def:{ w:0.42, anchor:'center', cy: 0.28 } },
+  { key:'Deco',   file:'Deco',  files:[], def:{ w:0.6,  anchor:'bottom', cy:-0.36 } },
+]
+const byKey = Object.fromEntries(CATS.map(c => [c.key, c]))
+
+const $ = id => document.getElementById(id)
+const cv = $('cv'), ctx = cv.getContext('2d')
+
+// parts[key] = { i, x, y (centre, fraction of canvas w/h), w (fraction of canvas width),
+//                ar (svg h/w), rot (deg), flip } or null
+const S = { parts:{}, order:CATS.map(c => c.key), active:null }
+for (const c of CATS) S.parts[c.key] = null
+
+const fileUrl = (c, i) => `${BASE}${c.key}/${c.file}${i}.svg`
+const rawCache = new Map(), imgCache = new Map()
+
+async function discover(){
+  await Promise.all(CATS.map(async c => {
+    const hits = await Promise.all(Array.from({ length: MAX_PROBE }, async (_, i) => {
+      try {
+        const r = await fetch(fileUrl(c, i)); if (!r.ok) return -1
+        const t = await r.text(); if (!t.includes('<svg')) return -1
+        rawCache.set(fileUrl(c, i), t); return i
+      } catch { return -1 }
+    }))
+    c.files = hits.filter(i => i >= 0)
+  }))
+}
+
+// Style-isolated image (each SVG keeps its own <style>, loaded via a blob URL).
+async function loadPart(c, i){
+  const url = fileUrl(c, i)
+  if (!imgCache.has(url)) imgCache.set(url, (async () => {
+    const txt = rawCache.get(url)
+    const m = txt.match(/viewBox="[\d.\-]+ [\d.\-]+ ([\d.]+) ([\d.]+)"/)
+    const img = new Image()
+    img.src = URL.createObjectURL(new Blob([txt], { type:'image/svg+xml' }))
+    await img.decode()
+    return { img, ar: +m[2] / +m[1] }
+  })())
+  return imgCache.get(url)
+}
+
+// Fresh part: head-sized reference box centred on the canvas.
+async function placeDefault(c, i, keep){
+  const { ar } = await loadPart(c, i), d = c.def
+  const HW = LW * 0.4, HH = HW * 0.78
+  const w = d.w ? HW * d.w : HH * d.h / ar, h = w * ar
+  const y0 = LH / 2 + d.cy * HH
+  const top = d.anchor === 'top' ? y0 : d.anchor === 'bottom' ? y0 - h : y0 - h / 2
+  const base = { x: 0.5, y: (top + h / 2) / LH, w: w / LW, rot: 0, flip: false }
+  S.parts[c.key] = { ...(keep ? { ...base, x:keep.x, y:keep.y, w:keep.w, rot:keep.rot, flip:keep.flip } : base), i, ar }
+}
+
+// ---------- rendering ----------
+let rendering = false, again = false
+async function render(forExport){
+  if (rendering) { again = true; return }
+  rendering = true
+  try {
+    cv.width = LW; cv.height = LH
+    ctx.fillStyle = '#2D3F2A'; ctx.fillRect(0, 0, LW, LH)
+    for (const key of S.order) {
+      const p = S.parts[key]; if (!p) continue
+      const { img } = await loadPart(byKey[key], p.i)
+      const w = p.w * LW, h = w * p.ar
+      ctx.save()
+      ctx.translate(p.x * LW, p.y * LH); ctx.rotate(p.rot * Math.PI / 180); ctx.scale(p.flip ? -1 : 1, 1)
+      ctx.drawImage(img, -w/2, -h/2, w, h)
+      ctx.restore()
+    }
+    // selection outline (never in exports)
+    const a = S.parts[S.active]
+    if (a && !forExport) {
+      const w = a.w * LW, h = w * a.ar
+      ctx.save()
+      ctx.translate(a.x * LW, a.y * LH); ctx.rotate(a.rot * Math.PI / 180)
+      ctx.strokeStyle = '#e0245e'; ctx.lineWidth = 3; ctx.setLineDash([10, 6])
+      ctx.strokeRect(-w/2, -h/2, w, h)
+      ctx.setLineDash([]); ctx.fillStyle = '#e0245e'
+      ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fill()
+      ctx.restore()
+    }
+  } catch (e) { console.error(e) }
+  finally { rendering = false; if (again) { again = false; render() } }
+}
+
+// ---------- state <-> UI ----------
+const selects = {}, rows = {}
+function buildPanel(){
+  for (const c of CATS) {
+    const row = document.createElement('div'); row.className = 'part'
+    const lab = document.createElement('label'); lab.textContent = c.key
+    const sel = document.createElement('select')
+    sel.add(new Option('none', -1))
+    for (const i of c.files) sel.add(new Option(`${c.file} ${i}`, i))
+    sel.onchange = async () => {
+      const i = +sel.value
+      if (i < 0) { S.parts[c.key] = null; if (S.active === c.key) S.active = null }
+      else { await placeDefault(c, i, S.parts[c.key]); S.active = c.key }   // swapping a part keeps its transform
+      sync(); save(); render()
+    }
+    lab.onclick = () => { if (S.parts[c.key]) { S.active = c.key; sync(); render() } }
+    row.append(lab, sel); $('parts').append(row)
+    selects[c.key] = sel; rows[c.key] = row
+  }
+}
+
+function sync(){
+  for (const c of CATS) {
+    const p = S.parts[c.key]
+    selects[c.key].value = p ? p.i : -1
+    rows[c.key].classList.toggle('active', S.active === c.key)
+  }
+  const a = S.parts[S.active]
+  $('sel').classList.toggle('off', !a)
+  $('selTitle').textContent = a ? `Selected: ${S.active}` : 'Selected part (none)'
+  if (!a) return
+  $('cx').value = a.x; $('ox').value = Math.round(a.x * 100) + '%'
+  $('cy').value = a.y; $('oy').value = Math.round(a.y * 100) + '%'
+  $('cs').value = a.w; $('os').value = Math.round(a.w * 100) + '%'
+  $('cr').value = a.rot; $('or').value = a.rot + '°'
+  $('cf').checked = a.flip
+}
+
+function save(){ try { localStorage.setItem(STORE, JSON.stringify({ parts:S.parts, order:S.order, active:S.active })) } catch {} }
+function restore(){
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE) || 'null'); if (!d) return
+    for (const c of CATS) { // drop parts whose asset no longer exists
+      const p = d.parts?.[c.key]; S.parts[c.key] = p && c.files.includes(p.i) ? p : null
+    }
+    if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) S.order = d.order
+    S.active = S.parts[d.active] ? d.active : null
+  } catch {}
+}
+
+// slider edits
+const edit = (field, fn) => $(field).oninput = e => { const a = S.parts[S.active]; if (!a) return; fn(a, e.target); sync(); save(); render() }
+edit('cx', (a, t) => a.x = +t.value)
+edit('cy', (a, t) => a.y = +t.value)
+edit('cs', (a, t) => a.w = +t.value)
+edit('cr', (a, t) => a.rot = +t.value)
+edit('cf', (a, t) => a.flip = t.checked)
+$('rst').onclick = async () => { const a = S.parts[S.active]; if (a) { await placeDefault(byKey[S.active], a.i); sync(); save(); render() } }
+$('front').onclick = () => reorder(1); $('back').onclick = () => reorder(-1)
+function reorder(d){
+  const k = S.order.indexOf(S.active), j = k + d
+  if (k < 0 || j < 0 || j >= S.order.length) return
+  ;[S.order[k], S.order[j]] = [S.order[j], S.order[k]]; save(); render()
+}
+$('clear').onclick = () => { for (const c of CATS) S.parts[c.key] = null; S.active = null; sync(); save(); render() }
+$('png').onclick = async () => { await render(true); const a = document.createElement('a'); a.download = 'face.png'; a.href = cv.toDataURL('image/png'); a.click(); render() }
+
+// ---------- canvas interaction ----------
+function toCanvas(e){ const r = cv.getBoundingClientRect(); return { x:(e.clientX - r.left) * cv.width / r.width, y:(e.clientY - r.top) * LH / r.height } }
+function hit(pt){ // topmost part whose rotated box contains pt
+  for (let k = S.order.length - 1; k >= 0; k--) {
+    const key = S.order[k], p = S.parts[key]; if (!p) continue
+    const dx = pt.x - p.x * LW, dy = pt.y - p.y * LH, r = -p.rot * Math.PI / 180
+    const lx = dx * Math.cos(r) - dy * Math.sin(r), ly = dx * Math.sin(r) + dy * Math.cos(r)
+    const w = p.w * LW; if (Math.abs(lx) <= w/2 && Math.abs(ly) <= w * p.ar / 2) return key
+  }
+  return null
+}
+let drag = null
+cv.addEventListener('pointerdown', e => {
+  const pt = toCanvas(e), key = hit(pt)
+  S.active = key; sync(); render()
+  if (!key) return
+  const p = S.parts[key]; drag = { dx: pt.x - p.x * LW, dy: pt.y - p.y * LH }
+  cv.setPointerCapture(e.pointerId); cv.classList.add('dragging'); cv.focus()
+})
+cv.addEventListener('pointermove', e => {
+  if (!drag) return
+  const pt = toCanvas(e), p = S.parts[S.active]
+  p.x = Math.min(1, Math.max(0, (pt.x - drag.dx) / LW)); p.y = Math.min(1, Math.max(0, (pt.y - drag.dy) / LH))
+  sync(); render()
+})
+const endDrag = () => { if (drag) { drag = null; cv.classList.remove('dragging'); save() } }
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag)
+cv.addEventListener('wheel', e => {
+  const p = S.parts[S.active]; if (!p) return
+  e.preventDefault()
+  if (e.shiftKey) { p.rot = Math.round(((p.rot + (e.deltaY < 0 ? 5 : -5) + 540) % 360) - 180) }
+  else p.w = Math.min(1, Math.max(0.02, p.w * (e.deltaY < 0 ? 1.05 : 1 / 1.05)))
+  sync(); save(); render()
+}, { passive:false })
+cv.addEventListener('keydown', e => {
+  const p = S.parts[S.active]; if (!p) return
+  const step = e.shiftKey ? 0.01 : 0.002
+  const moves = { ArrowLeft:[-step,0], ArrowRight:[step,0], ArrowUp:[0,-step], ArrowDown:[0,step] }
+  if (moves[e.key]) { p.x += moves[e.key][0]; p.y += moves[e.key][1]; e.preventDefault() }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { S.parts[S.active] = null; S.active = null }
+  else return
+  sync(); save(); render()
+})
+
+discover().then(() => { restore(); buildPanel(); sync(); render() })
+</script>
+</body>
+</html>

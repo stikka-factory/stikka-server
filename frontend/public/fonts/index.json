@@ -1,0 +1,12 @@
+{
+  "generatedAt": "2026-11-08T22:06:44Z",
+  "source": "stikka-fonts",
+  "fonts": [
+    { "name": "Hack-Bold", "path": "Hack-Bold.ttf" },
+    { "name": "Hack-BoldItalic", "path": "Hack-BoldItalic.ttf" },
+    { "name": "Hack-Italic", "path": "Hack-Italic.ttf" },
+    { "name": "Hack-Regular", "path": "Hack-Regular.ttf" },
+    { "name": "jersey-10-latin-400-normal", "path": "jersey-10-latin-400-normal.ttf" },
+    { "name": "jersey-10-latin-ext-400-normal", "path": "jersey-10-latin-ext-400-normal.ttf" }
+  ]
+}

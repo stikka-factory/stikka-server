@@ -1,12 +1,9 @@
 // 40c3 Citizen tab: build a face by hand from the part SVGs in
 // public/assets/Citizens/<Category>/. Each category takes zero or one part,
 // and every part can be moved, scaled, rotated and flipped on a canvas. The
-// result prints through the same image path as the Label tab.
+// result goes to the Label tab ("Send to Label") for dithering, text and printing.
 
-import * as api from './api'
-import { state } from './app-state'
-import type { PrinterInfo } from './types'
-import { el, btn, select, slider, resetSlider, toggle, section } from './dom-helpers'
+import { el, btn, slider, resetSlider, toggle, section } from './dom-helpers'
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizens/`
 const BG = '#2D3F2A'
@@ -98,57 +95,11 @@ async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: s
   }
 }
 
-// The face centred on a label-sized canvas, same background.
-async function renderForPrinter(printer: PrinterInfo, saved: Saved): Promise<HTMLCanvasElement> {
-  const wPx = Math.round((printer.label.width / 25.4) * printer.dpi)
-  const hPx = printer.label.length > 0 ? Math.round((printer.label.length / 25.4) * printer.dpi) : wPx
-  const face = document.createElement('canvas')
-  face.width = face.height = SIZE
-  await paintFace(face.getContext('2d')!, saved, null)
-  const out = document.createElement('canvas')
-  out.width = wPx
-  out.height = hPx
-  const g = out.getContext('2d')!
-  g.fillStyle = BG
-  g.fillRect(0, 0, wPx, hPx)
-  // Round labels lose their corners, so keep a margin there.
-  const side = Math.min(wPx, hPx) * (printer.label.isRound ? 0.8 : 1)
-  g.drawImage(face, (wPx - side) / 2, (hPx - side) / 2, side, side)
-  return out
-}
-
-export function buildCitizenTab(): HTMLElement {
+// `onSendToLabel` receives the finished face as a PNG data URL.
+export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLElement {
   const saved: Saved = { parts: {}, order: CATS.map(c => c.key), active: null }
   for (const c of CATS) saved.parts[c.key] = null
   let index: Record<string, string[]> = {}
-
-  // ── Printer picker (same behaviour as the Nametag tab) ──
-  let printers = state.printers
-  let selectedIndex = printers[0]?.index ?? -1
-  const printerSel = el('select', { class: 'printer-select' }) as HTMLSelectElement
-  const renderPrinterOptions = (): void => {
-    printerSel.innerHTML = ''
-    if (!printers.length) {
-      printerSel.append(el('option', { value: '-1' }, '(no printers configured)'))
-      selectedIndex = -1
-      return
-    }
-    for (const p of printers) {
-      const shape = p.label.length > 0 ? `${p.label.width}×${p.label.length}mm` : `${p.label.width}mm endless`
-      const opt = el('option', { value: String(p.index) }, `${p.name} · ${p.label.isRound ? 'ø' : ''}${shape}`)
-      if (p.index === selectedIndex) opt.setAttribute('selected', '')
-      printerSel.append(opt)
-    }
-  }
-  renderPrinterOptions()
-  printerSel.addEventListener('change', () => { selectedIndex = parseInt(printerSel.value) })
-  const unsubscribe = api.subscribePrinters(next => {
-    const currentName = printers.find(p => p.index === selectedIndex)?.name ?? ''
-    printers = next
-    selectedIndex = (next.find(p => p.name === currentName) ?? next[0])?.index ?? -1
-    renderPrinterOptions()
-  })
-  window.addEventListener('beforeunload', () => unsubscribe(), { once: true })
 
   // ── Canvas ──
   const canvas = el('canvas', { class: 'preview-canvas citizen-canvas', tabindex: '0' }) as HTMLCanvasElement
@@ -255,9 +206,9 @@ export function buildCitizenTab(): HTMLElement {
     persist()
     void repaint()
   }
-  const forwardBtn = btn('Forward', 'btn', () => reorder(1))
-  const backwardBtn = btn('Backward', 'btn', () => reorder(-1))
-  const resetBtn = btn('Reset part', 'btn', async () => {
+  const forwardBtn = btn('Forward', 'btn btn-outline', () => reorder(1))
+  const backwardBtn = btn('Backward', 'btn btn-outline', () => reorder(-1))
+  const resetBtn = btn('Reset part', 'btn btn-outline', async () => {
     const c = CATS.find(x => x.key === saved.active)
     const p = active()
     if (!c || !p) return
@@ -266,7 +217,7 @@ export function buildCitizenTab(): HTMLElement {
     syncUI(); persist(); void repaint()
   })
   const controlsBox = el('div', {}, selTitle, xRow, yRow, sRow, rRow, flipRow,
-    el('div', { class: 'citizen-btn-row' }, forwardBtn, backwardBtn, resetBtn))
+    el('div', { class: 'btn-row' }, forwardBtn, backwardBtn, resetBtn))
 
   function syncUI(): void {
     for (const c of CATS) {
@@ -348,40 +299,29 @@ export function buildCitizenTab(): HTMLElement {
     syncUI(); persist(); void repaint()
   })
 
-  // ── Status + actions ──
-  const statusEl = el('div', { class: 'status-msg hidden' })
-  let statusTimer: number | null = null
-  function showStatus(msg: string, ok: boolean, autoDismissMs = 3500): void {
-    if (statusTimer !== null) clearTimeout(statusTimer)
-    statusEl.textContent = msg
-    statusEl.className = 'status-msg ' + (ok ? 'status-ok' : 'status-err')
-    if (autoDismissMs > 0) statusTimer = window.setTimeout(() => statusEl.classList.add('hidden'), autoDismissMs)
-  }
+  // ── Actions ──
   const hasParts = (): boolean => Object.values(saved.parts).some(Boolean)
-
-  const printBtn = btn('Print citizen', 'btn btn-primary btn-large', async () => {
-    const printer = printers.find(p => p.index === selectedIndex)
-    if (!printer) { showStatus('Select a printer.', false); return }
-    if (!hasParts()) { showStatus('Pick at least one part.', false); return }
-    printBtn.disabled = true
-    try {
-      const rendered = await renderForPrinter(printer, saved)
-      await api.printImage(printer.index, rendered.toDataURL('image/png'))
-      await api.recordPrint('none', printer.index)
-      showStatus('Citizen sent!', true)
-    } catch (e) {
-      showStatus('Print error: ' + (e instanceof Error ? e.message : String(e)), false, 0)
-    } finally {
-      printBtn.disabled = false
-    }
-  })
-  const downloadBtn = btn('Download PNG', 'btn', async () => {
+  // The face without the selection outline, as a PNG data URL.
+  async function exportFace(): Promise<string> {
     const out = document.createElement('canvas')
     out.width = out.height = SIZE
-    await paintFace(out.getContext('2d')!, saved, null) // no selection outline
-    el('a', { download: 'citizen.png', href: out.toDataURL('image/png') }).click()
+    await paintFace(out.getContext('2d')!, saved, null)
+    return out.toDataURL('image/png')
+  }
+  const statusEl = el('div', { class: 'status-msg hidden' })
+  const sendBtn = btn('Send to Label', 'btn btn-primary btn-large', async () => {
+    if (!hasParts()) {
+      statusEl.textContent = 'Pick at least one part.'
+      statusEl.className = 'status-msg status-err'
+      return
+    }
+    statusEl.className = 'status-msg hidden'
+    onSendToLabel(await exportFace())
   })
-  const clearBtn = btn('Clear all', 'btn', () => {
+  const downloadBtn = btn('Download PNG', 'btn btn-outline btn-large', async () => {
+    el('a', { download: 'citizen.png', href: await exportFace() }).click()
+  })
+  const clearBtn = btn('Clear all', 'btn btn-outline', () => {
     for (const c of CATS) saved.parts[c.key] = null
     saved.active = null
     syncUI(); persist(); void repaint()
@@ -398,7 +338,7 @@ export function buildCitizenTab(): HTMLElement {
   void repaint() // background-only canvas until the parts load
 
   return el('div', { class: 'tab-content' },
-    el('div', { class: 'printer-row' }, printerSel, downloadBtn, printBtn),
+    el('div', { class: 'printer-row' }, downloadBtn, sendBtn),
     statusEl,
     el('hr', {}),
     el('div', { class: 'main-grid' },
