@@ -378,8 +378,8 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       ),
       el('div', { class: 'controls-col controls-col-single' },
         section('Parts', partsBox, clearBtn),
-        section('Selected part', controlsBox),
         section('Background', bgRow),
+        section('Selected part', controlsBox),
       ),
     ),
   )
