@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-08-29T21:35:37Z",
-  "source": "stikka-firmware",
+  "generatedAt": "2026-11-11T17:00:00Z",
+  "source": "stikka-esp32",
   "environments": [
     {
-      "env": "esp32-s3-devkitc-1",
-      "basePath": "./esp32-s3-devkitc-1",
+      "env": "esp32-s3-devkitc-1-server",
+      "basePath": "./esp32-s3-devkitc-1-server",
       "chipFamily": "ESP32-S3",
       "files": {
         "firmware": "firmware.bin",
