@@ -7,11 +7,12 @@ import { floydSteinbergDither } from './editor'
 import { el, btn, slider, resetSlider, toggle, section } from './dom-helpers'
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizens/`
-const BG_BASE = [0x2d, 0x3f, 0x2a] // #2D3F2A at 100 %
-const BG_DEFAULT_PCT = 100
-// Background colour at `pct` percent of the base brightness (0 = black, 300 = washed out).
-const bgColor = (pct: number): string =>
-  `rgb(${BG_BASE.map(v => Math.min(255, Math.round((v * pct) / 100))).join(',')})`
+const BG_DEFAULT_PCT = 22 // ≈ the luminance of the old #2D3F2A
+// Background gray at `pct` percent: 0 = #000000, 100 = #ffffff.
+const bgColor = (pct: number): string => {
+  const v = Math.round((Math.min(100, Math.max(0, pct)) * 255) / 100)
+  return `rgb(${v},${v},${v})`
+}
 const SIZE = 1000 // square working canvas
 const STORE_KEY = 'citizen40c3-v1'
 
@@ -34,7 +35,7 @@ const CATS: Category[] = [
 // x, y: centre as a fraction of the canvas; w: width as a fraction of the canvas;
 // ar: the SVG's height/width.
 interface Placed { file: string; x: number; y: number; w: number; ar: number; rot: number; flip: boolean }
-interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null; bg?: number }
+interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number }
 
 const imgCache = new Map<string, Promise<{ img: HTMLImageElement; ar: number }>>()
 
@@ -72,7 +73,7 @@ const partLabel = (file: string): string => file.replace(/\.svg$/i, '')
 
 // Paints the face (background + parts, back to front) onto a SIZE x SIZE canvas.
 async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: string | null): Promise<void> {
-  g.fillStyle = bgColor(saved.bg ?? BG_DEFAULT_PCT)
+  g.fillStyle = bgColor(saved.gray ?? BG_DEFAULT_PCT)
   g.fillRect(0, 0, SIZE, SIZE)
   for (const key of saved.order) {
     const p = saved.parts[key]
@@ -142,7 +143,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       }
       if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) saved.order = d.order
       saved.active = d.active && saved.parts[d.active] ? d.active : null
-      if (typeof d.bg === 'number') saved.bg = d.bg
+      if (typeof d.gray === 'number') saved.gray = d.gray
     } catch { /* ignore a corrupt save */ }
   }
 
@@ -343,8 +344,8 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     syncUI(); persist(); void repaint()
   })
 
-  const bgRow = slider('Brightness (%)', 0, 300, 5, saved.bg ?? BG_DEFAULT_PCT, v => {
-    saved.bg = v
+  const bgRow = slider('Background', 0, 100, 1, saved.gray ?? BG_DEFAULT_PCT, v => {
+    saved.gray = v
     persist()
     void repaint()
   })
@@ -361,7 +362,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     index = idx
     buildPickers()
     restore()
-    resetSlider(bgRow, saved.bg ?? BG_DEFAULT_PCT)
+    resetSlider(bgRow, saved.gray ?? BG_DEFAULT_PCT)
     syncUI()
     void repaint()
   })
@@ -374,11 +375,11 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     el('div', { class: 'main-grid' },
       el('div', { class: 'preview-col' },
         el('div', { class: 'preview-wrap' }, canvas),
+        bgRow,
         el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · arrow keys nudge · Delete removes it.'),
       ),
       el('div', { class: 'controls-col controls-col-single' },
         section('Parts', partsBox, clearBtn),
-        section('Background', bgRow),
         section('Selected part', controlsBox),
       ),
     ),
