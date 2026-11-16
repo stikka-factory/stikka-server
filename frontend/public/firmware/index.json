@@ -1,10 +1,49 @@
 {
-  "generatedAt": "2026-11-14T14:53:46Z",
+  "generatedAt": "2026-11-16T17:51:19Z",
   "source": "stikka-esp32",
   "environments": [
     {
       "env": "esp32-s3-devkitc-1-server",
       "basePath": "./esp32-s3-devkitc-1-server",
+      "chipFamily": "ESP32-S3",
+      "files": {
+        "firmware": "firmware.bin",
+        "bootloader": "bootloader.bin",
+        "partitions": "partitions.bin",
+        "boot_app0": "boot_app0.bin"
+      },
+      "flashPlan": "flash.json",
+      "manifest": "manifest.json"
+    },
+    {
+      "env": "esp32-s3-devkitc-1-bling",
+      "basePath": "./esp32-s3-devkitc-1-bling",
+      "chipFamily": "ESP32-S3",
+      "files": {
+        "firmware": "firmware.bin",
+        "bootloader": "bootloader.bin",
+        "partitions": "partitions.bin",
+        "boot_app0": "boot_app0.bin"
+      },
+      "flashPlan": "flash.json",
+      "manifest": "manifest.json"
+    },
+    {
+      "env": "esp32-s3-devkitc-1-n8r2",
+      "basePath": "./esp32-s3-devkitc-1-n8r2",
+      "chipFamily": "ESP32-S3",
+      "files": {
+        "firmware": "firmware.bin",
+        "bootloader": "bootloader.bin",
+        "partitions": "partitions.bin",
+        "boot_app0": "boot_app0.bin"
+      },
+      "flashPlan": "flash.json",
+      "manifest": "manifest.json"
+    },
+    {
+      "env": "esp32-s3-devkitc-1-bling-n8r2",
+      "basePath": "./esp32-s3-devkitc-1-bling-n8r2",
       "chipFamily": "ESP32-S3",
       "files": {
         "firmware": "firmware.bin",
