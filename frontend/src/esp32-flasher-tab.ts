@@ -1,5 +1,5 @@
 import * as api from './api'
-import { el, btn, section } from './dom-helpers'
+import { el, btn, select, section } from './dom-helpers'
 
 interface FirmwareEnvEntry {
   env: string
@@ -7,9 +7,29 @@ interface FirmwareEnvEntry {
   firmwareURL: string
 }
 
+interface RawFirmwareEnv {
+  env: string
+  basePath: string
+  manifest?: string
+  files?: { firmware?: string }
+}
+
+function resolveEntry(raw: RawFirmwareEnv): FirmwareEnvEntry {
+  const manifestURL = new URL(
+    `${import.meta.env.BASE_URL}firmware/${raw.env}/${raw.manifest ?? 'manifest.json'}`,
+    window.location.href,
+  ).toString()
+  const firmwareURL = new URL(
+    `${import.meta.env.BASE_URL}firmware/${raw.env}/${raw.files?.firmware ?? 'firmware.bin'}`,
+    window.location.href,
+  ).toString()
+  return { env: raw.env, manifestURL, firmwareURL }
+}
+
 export function buildESP32FlasherTab(): HTMLElement {
   const root = el('div', { class: 'tab-content esp32-flasher-tab' })
   const statusEl = el('div', { class: 'status-msg hidden' })
+  const selectorWrap = el('div', { class: 'hidden' })
   const directFlashWrap = el('div', { class: 'esp32-direct-flash-wrap hidden' })
   const installEl = document.createElement('esp-web-install-button') as HTMLElement
   const installButton = btn('Flash Stikka Firmware', 'btn btn-primary btn-large', () => {})
@@ -40,14 +60,7 @@ export function buildESP32FlasherTab(): HTMLElement {
   fetch(firmwareIndexURL, { cache: 'no-store' })
     .then(async res => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return res.json() as Promise<{
-        environments?: Array<{
-          env: string
-          basePath: string
-          manifest?: string
-          files?: { firmware?: string }
-        }>
-      }>
+      return res.json() as Promise<{ environments?: RawFirmwareEnv[] }>
     })
     .then(index => {
       const rawEnvs = index.environments ?? []
@@ -55,15 +68,16 @@ export function buildESP32FlasherTab(): HTMLElement {
       if (!first) {
         throw new Error('No firmware environments found in index.json')
       }
-      const manifestURL = new URL(
-        `${import.meta.env.BASE_URL}firmware/${first.env}/${first.manifest ?? 'manifest.json'}`,
-        window.location.href,
-      ).toString()
-      const firmwareURL = new URL(
-        `${import.meta.env.BASE_URL}firmware/${first.env}/${first.files?.firmware ?? 'firmware.bin'}`,
-        window.location.href,
-      ).toString()
-      showEntry({ env: first.env, manifestURL, firmwareURL })
+      if (rawEnvs.length > 1) {
+        selectorWrap.append(
+          select('Board variant', rawEnvs.map(e => e.env), first.env, envName => {
+            const raw = rawEnvs.find(e => e.env === envName)
+            if (raw) showEntry(resolveEntry(raw))
+          }),
+        )
+        selectorWrap.classList.remove('hidden')
+      }
+      showEntry(resolveEntry(first))
     })
     .catch(err => {
       showError(`Firmware index missing. Run build-firmware first. (${String(err)})`)
@@ -72,6 +86,7 @@ export function buildESP32FlasherTab(): HTMLElement {
   root.append(
     section('ESP32 Stikka Firmware',
       statusEl,
+      selectorWrap,
       directFlashWrap,
       el('p', {}, 'Direct flashing works in Chromium-based browsers over HTTPS or localhost.'),
       el('p', {}, 'After first boot, if Wi-Fi is not configured or cannot connect, the firmware starts a fallback access point. Connect to it to choose your printer brand and connection method, then finish setup on your normal network.'),
