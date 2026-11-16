@@ -684,14 +684,12 @@ export async function renderLabel(
     drawSrcH,
   )
 
-  // For endless labels, grow the canvas to fit any text elements -- stack
-  // each non-empty element's measured height with a small gap between them.
-  // With no source image the canvas is sized exactly to that stacked text
-  // (as before); with an image, the stacked text height is added on top of
-  // the image-derived height so additional text elements always have room
-  // instead of clipping against a height sized only for the image.
+  // For endless labels with no source image, grow the canvas to fit any text
+  // elements -- stack each non-empty element's measured height with a small
+  // gap between them. With a source image, text overlays the image instead,
+  // so the image-derived height is left untouched.
   const nonEmptyTextElements = state.textElements.filter(t => t.text.trim())
-  if (printer.label.length === 0 && nonEmptyTextElements.length > 0) {
+  if (printer.label.length === 0 && nonEmptyTextElements.length > 0 && !srcImg) {
     const gap = 10
     let stackedH = 0
     for (const t of nonEmptyTextElements) {
@@ -699,9 +697,7 @@ export async function renderLabel(
       stackedH += textDims.h
     }
     stackedH += gap * (nonEmptyTextElements.length - 1)
-    const textBlockH = stackedH + 20  // 10 px margin top and bottom
-
-    h = srcImg ? h + textBlockH : textBlockH
+    h = stackedH + 20  // 10 px margin top and bottom
   }
 
   const canvas = document.createElement('canvas')
