@@ -344,6 +344,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 async function drawTextOverlay(
   ctx: CanvasRenderingContext2D,
   el: TextElement,
+  region: { top: number; height: number } | null = null,
 ): Promise<void> {
   const { text, fontName, textSize, hAlign, vAlign,
     textOffsetX, textOffsetY, rotateText, blackText, outline } = el
@@ -431,9 +432,11 @@ async function drawTextOverlay(
   else if (hAlign === 'Right') baseX = ctx.canvas.width - rw - 10
   else baseX = (ctx.canvas.width - rw) / 2
 
-  if (vAlign === 'Top') baseY = 10
-  else if (vAlign === 'Bottom') baseY = ctx.canvas.height - rh - 10
-  else baseY = (ctx.canvas.height - rh) / 2
+  const rTop = region?.top ?? 0
+  const rHeight = region?.height ?? ctx.canvas.height
+  if (vAlign === 'Top') baseY = rTop + 10
+  else if (vAlign === 'Bottom') baseY = rTop + rHeight - rh - 10
+  else baseY = rTop + (rHeight - rh) / 2
 
   ctx.drawImage(rotated as HTMLCanvasElement, baseX + textOffsetX, baseY + textOffsetY)
 }
@@ -557,6 +560,7 @@ async function buildBarcodeSprite(
 async function drawBarcodeOverlay(
   ctx: CanvasRenderingContext2D,
   state: AppState,
+  region: { top: number; height: number } | null = null,
 ): Promise<void> {
   const { barcodeOffsetX, barcodeOffsetY, barcodeHAlign, barcodeVAlign } = state
   const padded = await buildBarcodeSprite(ctx.canvas.width, state)
@@ -571,9 +575,11 @@ async function drawBarcodeOverlay(
   else baseX = (ctx.canvas.width - pw) / 2
 
   let baseY: number
-  if (barcodeVAlign === 'Top') baseY = 10
-  else if (barcodeVAlign === 'Bottom') baseY = ctx.canvas.height - ph - 10
-  else baseY = (ctx.canvas.height - ph) / 2
+  const rTop = region?.top ?? 0
+  const rHeight = region?.height ?? ctx.canvas.height
+  if (barcodeVAlign === 'Top') baseY = rTop + 10
+  else if (barcodeVAlign === 'Bottom') baseY = rTop + rHeight - ph - 10
+  else baseY = rTop + (rHeight - ph) / 2
 
   ctx.drawImage(padded as unknown as HTMLCanvasElement, baseX + barcodeOffsetX, baseY + barcodeOffsetY)
 }
@@ -700,21 +706,26 @@ export async function renderLabel(
   // elements -- stack each non-empty element's measured height with a small
   // gap between them. With a source image, text overlays the image instead,
   // so the image-derived height is left untouched.
+  let textRegion: { top: number; height: number } | null = null
+  let barcodeRegion: { top: number; height: number } | null = null
   const nonEmptyTextElements = state.textElements.filter(t => t.text.trim())
   if (printer.label.length === 0 && nonEmptyTextElements.length > 0 && !srcImg) {
     const gap = 10
     let stackedH = 0
-    let items = 0
     for (const t of nonEmptyTextElements) {
       const textDims = await measureTextDimensions(t, w)
       stackedH += textDims.h
-      items++
     }
-    // The barcode is part of the stack too, otherwise it gets cropped.
-    const sprite = await buildBarcodeSprite(w, state)
-    if (sprite) { stackedH += sprite.height; items++ }
-    stackedH += gap * (items - 1)
+    stackedH += gap * (nonEmptyTextElements.length - 1)
     h = stackedH + 20  // 10 px margin top and bottom
+    // The barcode goes in its own region below the text, otherwise it gets
+    // cropped or hides the text when both are centered.
+    const sprite = await buildBarcodeSprite(w, state)
+    if (sprite) {
+      textRegion = { top: 0, height: h }
+      barcodeRegion = { top: h, height: sprite.height + 20 }
+      h += sprite.height + 20
+    }
   }
 
   const canvas = document.createElement('canvas')
@@ -754,13 +765,13 @@ export async function renderLabel(
   // Text overlays
   for (const t of state.textElements) {
     if (t.text.trim()) {
-      await drawTextOverlay(ctx, t)
+      await drawTextOverlay(ctx, t, textRegion)
     }
   }
 
   // Barcode overlay
   if (state.barcodeCanvas) {
-    await drawBarcodeOverlay(ctx, state)
+    await drawBarcodeOverlay(ctx, state, barcodeRegion)
   }
 
   // Circular mask for round labels
