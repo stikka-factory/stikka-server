@@ -455,3 +455,5 @@ hr { margin: 0.75rem 0 }
 .tab-content > .status-msg + details { margin-top: 0.5rem }
 .controls-col.controls-col-single { grid-template-columns: 1fr }
 .zpl-editor-grid > details { height: 100% }
+
+.map-view { height: min(70vh, 600px); min-height: 320px; border: 1px solid currentColor; border-radius: 4px }

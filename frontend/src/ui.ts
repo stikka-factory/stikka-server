@@ -21,6 +21,8 @@ import { buildCableLabelTab } from './cable-label-tab'
 import { buildESP32FlasherTab } from './esp32-flasher-tab'
 import { buildFontsTab } from './fonts-tab'
 import { buildAboutTab } from './about-tab'
+import { buildMapTab } from './map-tab'
+import { getServerPrinterEntries, onServerPrintersChanged } from './server-client'
 import { buildNametagTab } from './nametag-tab'
 import { buildCitizenTab } from './citizen-tab'
 import { buildSettingsTab, type SiteSettings } from './settings-tab'
@@ -239,6 +241,7 @@ export async function initApp(
     { id: 'citizen', name: '40c3 Citizen' },
     ...(zplRawEnabled ? [{ id: 'raw-zpl', name: 'Raw ZPL' }] : []),
     ...(cableLabelEnabled ? [{ id: 'cable-label', name: 'Cable Label' }] : []),
+    { id: 'map', name: 'Map' },
     { id: 'about', name: 'About' },
     { id: 'esp32-flasher', name: 'ESP32 Flasher' },
     { id: 'fonts', name: 'Fonts' },
@@ -249,6 +252,7 @@ export async function initApp(
     { id: 'citizen', name: '40c3 Citizen', panelId: 'tab-citizen' },
     { id: 'raw-zpl', name: 'Raw ZPL', panelId: 'tab-zpl' },
     { id: 'cable-label', name: 'Cable Label', panelId: 'tab-cable' },
+    { id: 'map', name: 'Map', panelId: 'tab-map' },
     { id: 'about', name: 'About', panelId: 'tab-about' },
     { id: 'esp32-flasher', name: 'ESP32 Flasher', panelId: 'tab-esp32-flasher' },
     { id: 'fonts', name: 'Fonts', panelId: 'tab-fonts' },
@@ -347,6 +351,22 @@ export async function initApp(
   getPanel('tab-zpl')?.append(buildZPLTab())
   getPanel('tab-cable')?.append(buildCableLabelTab())
   getPanel('tab-esp32-flasher')?.append(buildESP32FlasherTab())
+  const mapPanel = getPanel('tab-map')
+  if (mapPanel) {
+    const mapTab = buildMapTab()
+    mapPanel.append(mapTab.root)
+    const mapBtn = tabBtns[tabPanels.indexOf(mapPanel)]
+    // The tab only exists while some printer has coordinates.
+    const syncMapTab = (): void => {
+      const has = mapTab.hasMarkers()
+      mapBtn.style.display = has ? '' : 'none'
+      if (!has && mapPanel.classList.contains('active')) tabBtns[0].click()
+    }
+    mapBtn.addEventListener('click', () => mapTab.show())
+    onServerPrintersChanged(() => { mapTab.refresh(); syncMapTab() })
+    mapTab.refresh()
+    syncMapTab()
+  }
   getPanel('tab-about')?.append(buildAboutTab())
   getPanel('tab-fonts')?.append(buildFontsTab())
   getPanel('tab-settings')?.append(buildSettingsTab(hideableTabs, site))

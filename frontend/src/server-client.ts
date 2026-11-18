@@ -29,6 +29,7 @@ export interface ServerPrinterEntry {
   busy: boolean
   lastError: string | null
   roll: 'ok' | 'low' | 'empty'
+  coords: { lat: number; lon: number } | null
 }
 
 type ServerEvent =
@@ -103,6 +104,7 @@ export function getServerPrinterEntries(): ServerPrinterEntry[] {
       busy: p.state === 'printing',
       lastError: p.error ? (p.error.message ?? p.error.code) : null,
       roll: p.roll?.state ?? 'ok',
+      coords: p.location ? { lat: p.location.lat, lon: p.location.lon } : null,
     }))
 }
 
