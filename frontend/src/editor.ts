@@ -459,13 +459,14 @@ export function generateBarcodeCanvas(
   return canvas
 }
 
-async function drawBarcodeOverlay(
-  ctx: CanvasRenderingContext2D,
+// Builds the final barcode sprite (scaled, labelled, rotated, padded).
+async function buildBarcodeSprite(
+  canvasWidth: number,
   state: AppState,
-): Promise<void> {
-  const { barcodeCanvas, barcodeSize, barcodeOffsetX, barcodeOffsetY,
-    barcodeRotate, barcodeHAlign, barcodeVAlign, barcodeLabel, barcodeData, fontName } = state
-  if (!barcodeCanvas) return
+): Promise<OffscreenCanvas | null> {
+  const { barcodeCanvas, barcodeSize,
+    barcodeRotate, barcodeLabel, barcodeData, fontName } = state
+  if (!barcodeCanvas) return null
 
   const size = Math.max(1, barcodeSize)
   let sw = barcodeCanvas.width * size
@@ -485,7 +486,7 @@ async function drawBarcodeOverlay(
     const loadPromise = fontLoadPromises.get(fontName)
     if (loadPromise) await loadPromise
     const margin = 10
-    const maxWidth = Math.max(20, ctx.canvas.width - margin * 2)
+    const maxWidth = Math.max(20, canvasWidth - margin * 2)
 
     const measure = document.createElement('canvas').getContext('2d')!
     const text = barcodeData.trim()
@@ -549,6 +550,17 @@ async function drawBarcodeOverlay(
   pc.fillStyle = '#ffffff'
   pc.fillRect(0, 0, padded.width, padded.height)
   pc.drawImage(rotated as unknown as HTMLCanvasElement, padding, padding)
+
+  return padded
+}
+
+async function drawBarcodeOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: AppState,
+): Promise<void> {
+  const { barcodeOffsetX, barcodeOffsetY, barcodeHAlign, barcodeVAlign } = state
+  const padded = await buildBarcodeSprite(ctx.canvas.width, state)
+  if (!padded) return
 
   const pw = padded.width
   const ph = padded.height
@@ -692,11 +704,16 @@ export async function renderLabel(
   if (printer.label.length === 0 && nonEmptyTextElements.length > 0 && !srcImg) {
     const gap = 10
     let stackedH = 0
+    let items = 0
     for (const t of nonEmptyTextElements) {
       const textDims = await measureTextDimensions(t, w)
       stackedH += textDims.h
+      items++
     }
-    stackedH += gap * (nonEmptyTextElements.length - 1)
+    // The barcode is part of the stack too, otherwise it gets cropped.
+    const sprite = await buildBarcodeSprite(w, state)
+    if (sprite) { stackedH += sprite.height; items++ }
+    stackedH += gap * (items - 1)
     h = stackedH + 20  // 10 px margin top and bottom
   }
 
