@@ -238,6 +238,26 @@ describe('jobs', () => {
   })
 })
 
+describe('label size', () => {
+  it('pushes a new label size to an online node, admin only', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    const url = `/api/printers/${creds.node_id}/label`
+
+    expect((await api(server, 'PUT', url, { width: 40, length: 30 })).status).toBe(401)
+    expect((await api(server, 'PUT', url, { width: 0, length: 30 }, ADMIN)).status).toBe(400)
+    expect((await api(server, 'PUT', url, { width: 40, length: 30 }, ADMIN)).status).toBe(202)
+    expect(await node.next(m => m.type === 'config.set')).toMatchObject({ label: { width: 40, length: 30 } })
+    node.close()
+  })
+
+  it('refuses while the node is offline', async () => {
+    const creds = await enroll(server, 'p1')
+    expect((await api(server, 'PUT', `/api/printers/${creds.node_id}/label`, { width: 40, length: 30 }, ADMIN)).status).toBe(409)
+  })
+})
+
 describe('names', () => {
   it('renames from the web app and pushes the new name to the node', async () => {
     const creds = await enroll(server, 'old')

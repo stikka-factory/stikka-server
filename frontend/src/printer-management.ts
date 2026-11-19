@@ -1,5 +1,5 @@
 // Settings > Printers: remote management. Lists every printer with its
-// firmware, and pushes the matching image from this server's firmware
+// firmware, lets an admin edit its name, label size and location, and pushes the matching image from this server's firmware
 // catalog to the ones that are online. Also where unused printers are deleted.
 
 import {
@@ -7,7 +7,10 @@ import {
   fetchFirmwareCatalog,
   getServerPrinterEntries,
   onServerPrintersChanged,
+  renameServerPrinter,
   requestFirmwareUpdate,
+  setServerPrinterLabel,
+  setServerPrinterLocation,
   type FirmwareImage,
   type ServerPrinterEntry,
 } from './server-client'
@@ -72,6 +75,72 @@ export function buildPrinterManagement(
     } catch (err) {
       fail(msg, err)
     }
+  }
+
+  // Which printer's edit form is open, so a live printer update doesn't close it.
+  let editing: string | null = null
+  const drafts = new Map<string, { name: string; width: string; length: string; coords: string }>()
+
+  function parseCoords(text: string): { lat: number; lon: number } | null | 'bad' {
+    const t = text.trim()
+    if (!t) return null
+    const m = t.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/)
+    if (!m) return 'bad'
+    const lat = Number(m[1]), lon = Number(m[2])
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : 'bad'
+  }
+
+  function editForm(e: ServerPrinterEntry): HTMLElement {
+    const nodeId = e.printer.nodeId ?? ''
+    const draft = drafts.get(nodeId) ?? {
+      name: e.printer.name,
+      width: String(e.printer.label.width),
+      length: String(e.printer.label.length),
+      coords: e.coords ? `${e.coords.lat.toFixed(5)}, ${e.coords.lon.toFixed(5)}` : '',
+    }
+    drafts.set(nodeId, draft)
+    const field = (label: string, key: keyof typeof draft, attrs: Record<string, string> = {}): HTMLElement => {
+      const input = el('input', { class: 'settings-input', value: draft[key], ...attrs }) as HTMLInputElement
+      input.addEventListener('input', () => { draft[key] = input.value })
+      return el('label', {}, label, input)
+    }
+    const formMsg = makeStatus()
+    const save = btn('Save', 'btn btn-primary btn-small', async () => {
+      const name = draft.name.trim()
+      const width = Number(draft.width), length = Number(draft.length)
+      const pos = parseCoords(draft.coords)
+      if (!name) { formMsg.set('Enter a name.', false); return }
+      if (!Number.isInteger(width) || width < 1 || !Number.isInteger(length) || length < 0) {
+        formMsg.set('Label width must be at least 1 mm and length 0 or more (0 = endless).', false)
+        return
+      }
+      if (pos === 'bad') { formMsg.set('Location must be "latitude, longitude", e.g. 47.3769, 8.5417, or empty.', false); return }
+      const sizeChanged = width !== e.printer.label.width || length !== e.printer.label.length
+      if (sizeChanged && !e.online) { formMsg.set('The printer is offline, so its label size cannot be changed now.', false); return }
+      try {
+        if (name !== e.printer.name) await renameServerPrinter(nodeId, name)
+        if (sizeChanged) await setServerPrinterLabel(nodeId, width, length)
+        const had = e.coords ? `${e.coords.lat.toFixed(5)}, ${e.coords.lon.toFixed(5)}` : ''
+        if (draft.coords.trim() !== had) await setServerPrinterLocation(nodeId, pos)
+        drafts.delete(nodeId)
+        editing = null
+        msg.set(`Saved "${name}".`, true)
+        renderList()
+      } catch (err) {
+        fail(formMsg, err)
+      }
+    })
+    return el('div', { class: 'printer-edit' },
+      field('Name', 'name', { maxlength: '64' }),
+      field('Label width (mm)', 'width', { type: 'number', min: '1' }),
+      field('Label length (mm, 0 = endless)', 'length', { type: 'number', min: '0' }),
+      field('Location (latitude, longitude; empty = automatic)', 'coords', { placeholder: '47.3769, 8.5417' }),
+      el('div', { class: 'settings-row' },
+        save,
+        btn('Cancel', 'btn btn-outline btn-small', () => { drafts.delete(nodeId); editing = null; renderList() }),
+      ),
+      formMsg.el,
+    )
   }
 
   async function updateAll(): Promise<void> {
@@ -156,7 +225,10 @@ export function buildPrinterManagement(
           el('div', {}, `Firmware ${e.firmware ?? 'unknown'}${e.firmwareEnv ? ` · ${e.firmwareEnv}` : ''}${outdated(e) && image ? ` · newer: ${image.version}` : ''}`),
           progress ? el('div', { class: progress.cls }, progress.text) : el('span'),
         ),
-        el('div', { class: 'printer-admin-actions' }, ...actions),
+        el('div', { class: 'printer-admin-actions' },
+          ...(editing === nodeId ? [] : [btn('Edit', 'btn btn-outline btn-small', () => { editing = nodeId; renderList() })]),
+          ...actions),
+        ...(editing === nodeId ? [editForm(e)] : []),
       )
     })
     listEl.replaceChildren(...rows)

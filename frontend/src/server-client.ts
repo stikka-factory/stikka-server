@@ -367,6 +367,22 @@ export async function deleteServerPrinter(nodeId: string): Promise<void> {
   await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}`, { method: 'DELETE' })
 }
 
+export async function renameServerPrinter(nodeId: string, name: string): Promise<void> {
+  await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+}
+
+// lat/lon pins the printer by hand; null drops the pin so Wi-Fi location applies again.
+export async function setServerPrinterLocation(nodeId: string, pos: { lat: number; lon: number } | null): Promise<void> {
+  const path = `/api/printers/${encodeURIComponent(nodeId)}/location`
+  if (pos) await adminRequest(path, { method: 'PUT', body: JSON.stringify(pos) })
+  else await adminRequest(path, { method: 'DELETE' })
+}
+
+// Sizes in mm, length 0 = endless. The printer must be online.
+export async function setServerPrinterLabel(nodeId: string, width: number, length: number): Promise<void> {
+  await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}/label`, { method: 'PUT', body: JSON.stringify({ width, length }) })
+}
+
 export async function fetchFirmwareCatalog(): Promise<FirmwareImage[]> {
   return (await adminRequest<{ firmware: FirmwareImage[] }>('/api/admin/firmware')).firmware
 }

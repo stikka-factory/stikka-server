@@ -433,6 +433,12 @@ export class Hub {
     return true
   }
 
+  // Pushes a new label size to the node, which stores it and reports it back
+  // in a hello. False when the node is offline (the size lives on the node).
+  setNodeLabel(nodeId: string, width: number, length: number): boolean {
+    return this.sendToNode(nodeId, { type: 'config.set', label: { width, length } })
+  }
+
   async revokeNode(nodeId: string): Promise<boolean> {
     const { rowCount } = await this.db.query('delete from nodes where id = $1', [nodeId])
     this.disconnectNode(nodeId, 'revoked')

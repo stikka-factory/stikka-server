@@ -162,6 +162,8 @@ export interface JobOfferMsg {
 export interface ConfigSetMsg {
   type: 'config.set'
   name?: string
+  // Label size in mm; length 0 means endless.
+  label?: { width: number; length: number }
 }
 
 // Tells the node to download an image, check its sha256, flash it to the

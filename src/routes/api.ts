@@ -20,6 +20,7 @@ const PairingBody = z.object({ name: z.string().max(64).optional() })
 const RenameBody = z.object({ name: z.string() })
 // env: only needed for a node that predates firmware_env in its hello.
 const FirmwareBody = z.object({ env: z.string().max(64).optional() })
+const LabelBody = z.object({ width: z.number().int().min(1).max(300), length: z.number().int().min(0).max(2000) })
 const LocationBody = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
 
 // Same payload shapes the frontend's MQTT path produces today
@@ -198,6 +199,17 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.delete<{ Params: { id: string } }>('/api/printers/:id', { preHandler: requireAdmin }, async (req, reply) => {
     if (!(await hub.revokeNode(req.params.id))) return reply.code(404).send({ error: 'not_found' })
     return reply.code(204).send()
+  })
+
+  // The label size lives on the node, so it has to be online to take it.
+  app.put<{ Params: { id: string } }>('/api/printers/:id/label', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = LabelBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    if (!(await hub.getPrinter(req.params.id))) return reply.code(404).send({ error: 'not_found' })
+    if (!hub.setNodeLabel(req.params.id, body.data.width, body.data.length)) {
+      return reply.code(409).send({ error: 'offline', message: 'The printer is offline; the label size is set on the printer itself.' })
+    }
+    return reply.code(202).send({ ok: true })
   })
 
   app.put<{ Params: { id: string } }>('/api/printers/:id/location', { preHandler: requireAdmin }, async (req, reply) => {
