@@ -13,6 +13,9 @@ const EnrollBody = z.object({
   code: z.string().max(16),
   chip_id: z.string().max(32).optional(),
   firmware: z.string().max(64).optional(),
+  // The name already set on the node. It wins over the pairing code's name
+  // and the generated default, so commissioning (AT+name) sticks.
+  name: z.string().max(64).optional(),
 })
 
 export function wsUrl(publicUrl: string): string {
@@ -56,6 +59,8 @@ export async function nodeRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub;
 
         const secret = newNodeSecret()
         const chipId = body.data.chip_id ?? null
+        const requested = body.data.name?.trim()
+        const requestedName = requested && NAME_PATTERN.test(requested) ? requested : null
         let nodeId: string
         let name: string
 
@@ -68,6 +73,15 @@ export async function nodeRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub;
         if (existing[0]) {
           nodeId = existing[0].id
           name = existing[0].name
+          // A different name on the node (re-commissioned) replaces the old
+          // one, unless another printer already has it.
+          if (requestedName && requestedName !== name) {
+            const { rowCount } = await client.query('select 1 from nodes where lower(name) = lower($1) and id <> $2', [requestedName, nodeId])
+            if (!rowCount) {
+              name = requestedName
+              await client.query('update nodes set name = $2 where id = $1', [nodeId, name])
+            }
+          }
           await client.query('update nodes set secret_hash = $2, firmware = coalesce($3, firmware) where id = $1', [
             nodeId,
             hashSecret(secret),
@@ -76,7 +90,7 @@ export async function nodeRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub;
           hub.disconnectNode(nodeId, 're-paired')
         } else {
           nodeId = newNodeId()
-          const base = pairing.name ?? `stikka-${(chipId ?? nodeId.slice(-6)).slice(-6).toLowerCase()}`
+          const base = requestedName ?? pairing.name ?? `stikka-${(chipId ?? nodeId.slice(-6)).slice(-6).toLowerCase()}`
           name = await freeName(client, base)
           await client.query(
             `insert into nodes (id, name, secret_hash, chip_id, firmware) values ($1, $2, $3, $4, $5)`,

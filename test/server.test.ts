@@ -59,6 +59,30 @@ describe('enrollment', () => {
     node.close()
   })
 
+  it('keeps the name already set on the node over the pairing code\'s and the default', async () => {
+    const enrollAs = async (code: string, name?: string) => {
+      const res = await fetch(`${server.base}/api/node/enroll`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, chip_id: 'aabbccddeeff', name }),
+      })
+      return res.json() as Promise<{ node_id: string; name: string }>
+    }
+    const code = async (name?: string) => (await api(server, 'POST', '/api/pairing-codes', name ? { name } : {})).json.code as string
+    const first = await enrollAs(await code('from-code'), 'lobby')
+    expect(first.name).toBe('lobby')
+    // Re-commissioned under a new name: the same board keeps its identity, takes the new name.
+    const again = await enrollAs(await code(), 'lobby-2nd-floor')
+    expect(again).toMatchObject({ node_id: first.node_id, name: 'lobby-2nd-floor' })
+    // Without a name from the node the pairing code's name is still used.
+    const other = await fetch(`${server.base}/api/node/enroll`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: await code('from-code'), chip_id: '112233445566' }),
+    })
+    expect((await other.json()).name).toBe('from-code')
+  })
+
   it('makes default names unique', async () => {
     const a = await enroll(server, 'printer')
     const b = await enroll(server, 'printer')
