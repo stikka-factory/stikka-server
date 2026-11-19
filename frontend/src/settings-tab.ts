@@ -13,6 +13,8 @@ import {
 } from './server-client'
 import { buildPrinterManagement } from './printer-management'
 import { btn, el, section, select, toggle } from './dom-helpers'
+import { state } from './app-state'
+import { DEFAULT_CABLE_LABEL_ZPL_TEMPLATE, DEFAULT_RAW_ZPL } from './types'
 
 export interface HideableTab {
   id: string
@@ -25,6 +27,9 @@ export interface SiteSettings {
   defaultTheme: string | null
   title: string
   subtitle: string
+  // What "Reset to default" goes back to, when the server sets one.
+  zplExampleDefault?: string
+  cableLabelTemplateDefault?: string
 }
 
 function status(): { el: HTMLElement; set: (msg: string, ok: boolean) => void } {
@@ -117,7 +122,7 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       }
       try {
         await saveServerSettings(settings)
-        current = { hiddenTabs: settings.hidden_tabs, hiddenThemes: settings.hidden_themes, defaultTheme: settings.default_theme, title: settings.title, subtitle: settings.subtitle }
+        current = { ...current, hiddenTabs: settings.hidden_tabs, hiddenThemes: settings.hidden_themes, defaultTheme: settings.default_theme, title: settings.title, subtitle: settings.subtitle }
         saveMsg.set('Saved. Visitors see the change after reloading the page.', true)
       } catch (e) {
         fail(saveMsg, e)
@@ -128,6 +133,53 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     stopPrinters()
     const management = buildPrinterManagement(status, fail)
     stopPrinters = management.stop
+
+    // ── Templates (Raw ZPL and Cable label tabs) ──
+    const templateEditor = (
+      title: string,
+      help: string,
+      get: () => string,
+      set: (v: string) => void,
+      fallback: string,
+      key: 'zpl_example' | 'cable_label_zpl_template',
+    ): HTMLElement => {
+      const area = el('textarea', { class: 'zpl-textarea', rows: 10 }) as HTMLTextAreaElement
+      area.spellcheck = false
+      area.value = get()
+      const msg = status()
+      const save = async (value: string | null): Promise<void> => {
+        try {
+          await saveServerSettings({ hidden_tabs: current.hiddenTabs, hidden_themes: current.hiddenThemes, default_theme: current.defaultTheme, [key]: value })
+          set(value ?? fallback)
+          area.value = get()
+          msg.set(value === null ? 'Back to the default.' : 'Saved. Visitors see the change after reloading the page.', true)
+        } catch (e) {
+          fail(msg, e)
+        }
+      }
+      return section(title,
+        el('p', {}, help),
+        area,
+        el('div', { class: 'settings-row' },
+          btn('Save', 'btn btn-primary', () => { void save(area.value.trim() ? area.value : null) }),
+          btn('Reset to default', 'btn btn-outline', () => { void save(null) }),
+        ),
+        msg.el,
+      )
+    }
+    const templatesView = el('div', {},
+      templateEditor(
+        'Raw ZPL example',
+        'The ZPL the Raw ZPL tab starts with.',
+        () => state.rawZPL, v => { state.rawZPL = v }, current.zplExampleDefault || DEFAULT_RAW_ZPL, 'zpl_example',
+      ),
+      templateEditor(
+        'Cable label template',
+        'The ZPL the Cable label tab prints. $input1$ and $input2$ are replaced by the two lines of text.',
+        () => state.cableLabelZPLTemplate, v => { state.cableLabelZPLTemplate = v },
+        current.cableLabelTemplateDefault || DEFAULT_CABLE_LABEL_ZPL_TEMPLATE, 'cable_label_zpl_template',
+      ),
+    )
 
     // ── Stats ──
     const statsMsg = status()
@@ -198,10 +250,11 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       sessionSection,
     )
 
-    // Sub-tabs: Site (look and feel, password) and Printers (remote management).
+    // Sub-tabs: Site (look and feel, password), Printers (remote management) and Templates.
     const views: Array<{ name: string; view: HTMLElement }> = [
       { name: 'Site', view: siteView },
       { name: 'Printers', view: management.el },
+      { name: 'Templates', view: templatesView },
     ]
     const subBtns = views.map(({ name }, i) => btn(name, 'tab-btn' + (i === 0 ? ' active' : ''), () => selectView(i)))
     const body = el('div')

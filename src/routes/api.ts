@@ -47,6 +47,9 @@ const SettingsBody = z
     // Header text. Omitted = leave as is, null = back to the APP_* env value.
     title: z.string().trim().min(1).max(60).nullable().optional(),
     subtitle: z.string().trim().max(120).nullable().optional(),
+    // ZPL templates. Omitted = leave as is, null (or empty) = back to the default.
+    zpl_example: z.string().max(4000).nullable().optional(),
+    cable_label_zpl_template: z.string().max(4000).nullable().optional(),
   })
   .refine(b => !b.hidden_tabs.some(t => t === 'label' || t === 'settings'), { message: 'label and settings tabs cannot be hidden' })
   .refine(b => b.default_theme === null || !b.hidden_themes.includes(b.default_theme), { message: 'default theme cannot be hidden' })
@@ -57,6 +60,8 @@ interface SettingsRow {
   default_theme: string | null
   title: string | null
   subtitle: string | null
+  zpl_example: string | null
+  cable_label_zpl_template: string | null
 }
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
@@ -93,8 +98,8 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/api/health', async () => ({ ok: true }))
 
   const loadSettings = async (): Promise<SettingsRow> => {
-    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle from app_settings where id = 1')
-    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null }
+    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle, zpl_example, cable_label_zpl_template from app_settings where id = 1')
+    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null, zpl_example: null, cable_label_zpl_template: null }
   }
 
   // The web app reads its settings from /config.json. Served from env here
@@ -104,10 +109,12 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
     const appSettings = {
       name: settings.title ?? config.APP_NAME,
       subtitle: settings.subtitle ?? config.APP_SUBTITLE,
-      zplExample: config.APP_ZPL_EXAMPLE,
+      zplExample: settings.zpl_example ?? config.APP_ZPL_EXAMPLE,
+      zplExampleDefault: config.APP_ZPL_EXAMPLE,
       zplRawEnabled: config.APP_ZPL_RAW_ENABLED,
       cableLabelEnabled: config.APP_CABLE_LABEL_ENABLED,
-      cableLabelZPLTemplate: config.APP_CABLE_LABEL_ZPL_TEMPLATE,
+      cableLabelZPLTemplate: settings.cable_label_zpl_template ?? config.APP_CABLE_LABEL_ZPL_TEMPLATE,
+      cableLabelZPLTemplateDefault: config.APP_CABLE_LABEL_ZPL_TEMPLATE,
       textOverlayEnabled: config.APP_TEXT_OVERLAY_ENABLED,
       hiddenTabs: settings.hidden_tabs,
       hiddenThemes: settings.hidden_themes,
@@ -135,11 +142,16 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
     const body = SettingsBody.safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'invalid_request', message: body.error.issues[0]?.message })
     const old = await loadSettings()
+    const keep = <T>(v: T | undefined, prev: T): T => (v === undefined ? prev : v)
+    // An empty template means "default" too.
+    const template = (v: string | null | undefined, prev: string | null): string | null => (v === undefined ? prev : v?.trim() ? v : null)
     await db.query(
-      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, updated_at = now() where id = 1',
+      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, zpl_example = $6, cable_label_zpl_template = $7, updated_at = now() where id = 1',
       [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme,
-        body.data.title === undefined ? old.title : body.data.title,
-        body.data.subtitle === undefined ? old.subtitle : body.data.subtitle],
+        keep(body.data.title, old.title),
+        keep(body.data.subtitle, old.subtitle),
+        template(body.data.zpl_example, old.zpl_example),
+        template(body.data.cable_label_zpl_template, old.cable_label_zpl_template)],
     )
     return loadSettings()
   })

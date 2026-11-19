@@ -341,8 +341,11 @@ export interface ServerSettings {
   hidden_tabs: string[]
   hidden_themes: string[]
   default_theme: string | null
-  title: string
-  subtitle: string
+  title?: string
+  subtitle?: string
+  // null = back to the default
+  zpl_example?: string | null
+  cable_label_zpl_template?: string | null
 }
 
 export async function saveServerSettings(settings: ServerSettings): Promise<void> {

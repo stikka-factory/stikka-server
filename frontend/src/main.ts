@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     zplRawEnabled = info.zplRawEnabled
     cableLabelEnabled = info.cableLabelEnabled
     textOverlayEnabled = info.textOverlayEnabled
-    site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null, title: info.name, subtitle: info.subtitle }
+    site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null, title: info.name, subtitle: info.subtitle, zplExampleDefault: info.zplExampleDefault, cableLabelTemplateDefault: info.cableLabelZPLTemplateDefault }
     if (info.zplExample) state.rawZPL = info.zplExample
     if (info.cableLabelZPLTemplate) state.cableLabelZPLTemplate = info.cableLabelZPLTemplate
     state.printers = printers

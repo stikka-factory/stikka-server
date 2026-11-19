@@ -566,6 +566,21 @@ describe('admin settings', () => {
     expect((await api(server, 'GET', '/config.json')).json.app.name).not.toBe('Party Labels')
   })
 
+  it('lets the admin set the ZPL templates, and falls back when cleared', async () => {
+    const base = { hidden_tabs: [], hidden_themes: [], default_theme: null }
+    const zpl = '^XA^FD$input1$^FS^XZ'
+    expect((await api(server, 'PUT', '/api/settings', { ...base, zpl_example: '^XA^XZ', cable_label_zpl_template: zpl }, ADMIN)).status).toBe(200)
+    expect((await api(server, 'GET', '/config.json')).json.app).toMatchObject({ zplExample: '^XA^XZ', cableLabelZPLTemplate: zpl })
+    // Leaving them out keeps them.
+    await api(server, 'PUT', '/api/settings', base, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.cableLabelZPLTemplate).toBe(zpl)
+    // Null or blank resets.
+    await api(server, 'PUT', '/api/settings', { ...base, zpl_example: null, cable_label_zpl_template: '  ' }, ADMIN)
+    const app = (await api(server, 'GET', '/config.json')).json.app
+    expect(app.zplExample).toBeUndefined()
+    expect(app.cableLabelZPLTemplate).toBeUndefined()
+  })
+
   it('rejects hiding the label or settings tab, or hiding the default theme', async () => {
     expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['settings'] }, ADMIN)).status).toBe(400)
     expect((await api(server, 'PUT', '/api/settings', { ...settings, hidden_tabs: ['label'] }, ADMIN)).status).toBe(400)

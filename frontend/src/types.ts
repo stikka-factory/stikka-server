@@ -1,5 +1,8 @@
 // Shared TypeScript interfaces for Gostikka
 
+export const DEFAULT_RAW_ZPL = '^XA\n^CFA,30\n^FO50,20\n^FDHello ZPL^FS\n^XZ'
+export const DEFAULT_CABLE_LABEL_ZPL_TEMPLATE = '^XA\n^FO35,365^AAB,30^FD$input1$^FS\n^FO75,365^AAB,30^FD$input2$^FS\n\n^FO120,365^AAR,30^FD$input1$^FS\n^FO160,365^AAR,30^FD$input2$^FS\n^XZ'
+
 export interface AppInfo {
   name: string
   subtitle: string
@@ -7,6 +10,9 @@ export interface AppInfo {
   zplRawEnabled: boolean
   cableLabelEnabled: boolean
   cableLabelZPLTemplate?: string
+  // What "reset" in the Settings tab goes back to (server mode only).
+  zplExampleDefault?: string
+  cableLabelZPLTemplateDefault?: string
   textOverlayEnabled: boolean
   // Site-wide choices an admin makes in the Settings tab (server mode only).
   hiddenTabs?: string[]
@@ -206,7 +212,7 @@ export function defaultState(): AppState {
     barcodeLabel: false,
     barcodeCanvas: null,
 
-    rawZPL: '^XA\n^CFA,30\n^FO50,20\n^FDHello ZPL^FS\n^XZ',
-    cableLabelZPLTemplate: '^XA\\n^FO40,400^A0B,50,40^FD$input1$^FS\\n^FO120,400^A0R,50,40^FD$input2$^FS\\n^XZ',
+    rawZPL: DEFAULT_RAW_ZPL,
+    cableLabelZPLTemplate: DEFAULT_CABLE_LABEL_ZPL_TEMPLATE,
   }
 }

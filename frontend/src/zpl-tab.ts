@@ -16,7 +16,7 @@ export function buildZPLTab(): HTMLElement {
   const renderZPLPrinterOptions = (): void => {
     printerSel.innerHTML = ''
     if (!zplPrinters.length) {
-      printerSel.append(el('option', { value: '-1' }, '(no ZPL printers configured)'))
+      printerSel.append(el('option', { value: '-1' }, '(no ZPL printers online)'))
       selectedZPLIndex = -1
       return
     }

@@ -50,7 +50,12 @@ export async function initTransport(config: StaticModeConfig): Promise<void> {
   appInfo = config.app
   await initServerTransport(config.server?.url ?? '')
   const syncPrinters = () => {
+    // Offline printers can't print, so the label tabs don't offer them. They
+    // are renumbered because callers address printers by position in this list
+    // (the Settings and Map tabs read the full list from server-client).
     cachedPrinterEntries = getServerPrinterEntries()
+      .filter(e => e.online)
+      .map((e, index) => ({ ...e, printer: { ...e.printer, index } }))
     for (const listener of printerListeners) listener()
   }
   const syncStats = () => {

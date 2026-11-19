@@ -16,7 +16,7 @@ export function buildCableLabelTab(): HTMLElement {
   const renderCablePrinterOptions = (): void => {
     printerSel.innerHTML = ''
     if (!zplPrinters.length) {
-      printerSel.append(el('option', { value: '-1' }, '(no ZPL printers configured)'))
+      printerSel.append(el('option', { value: '-1' }, '(no ZPL printers online)'))
       selectedZPLIndex = -1
       return
     }
@@ -94,9 +94,11 @@ export function buildCableLabelTab(): HTMLElement {
   function generateZPL(): string {
     const input1 = (textInput1 as HTMLInputElement).value || ''
     const input2 = (textInput2 as HTMLInputElement).value || ''
+    // A template set through an env var is one line with "\n" escapes.
     return state.cableLabelZPLTemplate
-      .replace(/\$input1\$/g, input1)
-      .replace(/\$input2\$/g, input2)
+      .replace(/\\n/g, '\n')
+      .replace(/\$input1\$/g, () => input1)
+      .replace(/\$input2\$/g, () => input2)
   }
 
   // ZPL display (read-only)

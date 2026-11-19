@@ -111,7 +111,7 @@ export async function initApp(
   function renderPrinterOptions(): void {
     printerSel.innerHTML = ''
     if (!state.printers.length) {
-      printerSel.append(el('option', { value: '-1' }, '(no printers configured)'))
+      printerSel.append(el('option', { value: '-1' }, '(no printers online)'))
       state.selectedPrinterIndex = -1
       return
     }

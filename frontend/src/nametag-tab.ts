@@ -118,7 +118,7 @@ export function buildNametagTab(): HTMLElement {
   const renderPrinterOptions = (): void => {
     printerSel.innerHTML = ''
     if (!printers.length) {
-      printerSel.append(el('option', { value: '-1' }, '(no printers configured)'))
+      printerSel.append(el('option', { value: '-1' }, '(no printers online)'))
       selectedIndex = -1
       return
     }
