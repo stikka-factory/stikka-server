@@ -457,3 +457,12 @@ hr { margin: 0.75rem 0 }
 .zpl-editor-grid > details { height: 100% }
 
 .map-view { height: min(70vh, 600px); min-height: 320px; border: 1px solid currentColor; border-radius: 4px }
+
+.settings-subtabs { margin-bottom: 0.75rem }
+.printer-admin-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; justify-content: space-between; align-items: center; padding: 0.5rem 0.6rem; border-top: 1px solid currentColor }
+.printer-admin-row:first-child { border-top: 0 }
+.printer-admin-main { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere }
+.printer-admin-actions { display: flex; gap: 0.5rem; align-items: center }
+.commission-form { display: grid; gap: 0.5rem; padding: 0 0.6rem }
+.commission-form label { display: grid; gap: 0.2rem }
+.commission-log { font-family: var(--font-mono, monospace); font-size: 0.85em; white-space: pre-wrap; max-height: 16rem; overflow: auto; padding: 0.5rem 0.6rem }

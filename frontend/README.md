@@ -19,7 +19,7 @@ Other tabs:
 | Raw ZPL | Send hand-written ZPL to a Zebra printer |
 | Cable Label | Two-line labels for cables, wrapped around the cable |
 | About | This page, plus the print statistics |
-| ESP32 Flasher | Flash a board and pair a new printer |
+| Add printer | Flash a board, commission it over USB (AT) and pair it |
 | Fonts | Upload fonts to use on labels |
 | Settings | Admin only: title, visible tabs, themes, unused printers, statistics |
 
@@ -55,18 +55,18 @@ Firmware source: [github.com/stikka-factory/stikka-esp32](https://github.com/sti
 
 1. On the ESP32 board there are 2 open solder jumpers, they need to be bridged.
 2. Connect to the USB port named **COM** for flashing.
-3. Flash the ESP using the **ESP32 Flasher** tab of this app.
+3. Flash the ESP using the **Add printer** tab of this app. The same tab can commission the board over USB (Web Serial, Chromium browsers): enter the Wi-Fi and printer details, hold BOOT for 10 s when asked, and it sends the AT settings and a pairing code for you.
 4. If the ESP32 isn't connected to a known network, it makes its own named `Stikka-XXXXXX`.
 5. Connect to it using the password `stikkaesp32`.
 6. The WebUI is on IP `1.2.3.4`. It leads you through the setup process:
    - Pick the Wi-Fi network. After setting the WLAN or changing the printer type the ESP32 restarts.
-   - Get a **pairing code** with the *Add a Printer* button in the ESP32 Flasher tab and enter it together with this server's address. Codes work once and expire after 15 minutes.
+   - Get a **pairing code** with the *Add a Printer* button in the Add printer tab and enter it together with this server's address. Codes work once and expire after 15 minutes.
 7. Don't forget to give the printer a name, the default name is ignored.
 8. The ESP32 WebUI is reachable under `<name>.local` (slugified: **Test_Brother** becomes `test-brother.local`).
 
 ### Updating the printer
 
-Use the Firmware tab on the ESP32 WebUI (download firmware.bin from the ESP32 Flasher tab) or flash it again with the ESP32 Flasher. Pairing the same board again keeps its name and statistics.
+Use the Firmware tab on the ESP32 WebUI (download firmware.bin from the Add printer tab) or flash it again there. Pairing the same board again keeps its name and statistics.
 
 ### Removing a printer
 

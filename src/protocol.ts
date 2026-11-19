@@ -71,7 +71,16 @@ export const HelloMsg = z.object({
   type: z.literal('hello'),
   name: z.string().max(64).optional(),
   firmware: z.string().max(64),
+  // PlatformIO environment the firmware was built from; picks the image for
+  // remote updates.
+  firmware_env: z.string().max(64).optional(),
   chip_id: z.string().max(32).optional(),
+  // Free text shown next to the printer's name.
+  details: z.string().max(100).optional(),
+  // How the node wants to be located: 'auto' = Wi-Fi scan, geolocated by the
+  // server; 'fixed' = the coordinates in `location`; 'off' = none.
+  location_mode: z.enum(['auto', 'fixed', 'off']).optional(),
+  location: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).optional(),
   printer: PrinterInfo.optional(),
 })
 
@@ -108,11 +117,23 @@ export const WifiScanMsg = z.object({
   aps: z.array(AccessPoint).max(30),
 })
 
+export const FirmwareUpdateStatus = z.enum(['downloading', 'flashing', 'rebooting', 'failed'])
+export type FirmwareUpdateStatus = z.infer<typeof FirmwareUpdateStatus>
+
+export const FirmwareUpdateStatusMsg = z.object({
+  ...envelope,
+  type: z.literal('firmware.update.status'),
+  version: z.string().max(64).optional(),
+  status: FirmwareUpdateStatus,
+  message: z.string().max(512).nullable().optional(),
+})
+
 export const NodeMessage = z.discriminatedUnion('type', [
   HelloMsg,
   StatusMsg,
   JobUpdateMsg,
   WifiScanMsg,
+  FirmwareUpdateStatusMsg,
 ])
 export type NodeMessage = z.infer<typeof NodeMessage>
 
@@ -143,11 +164,23 @@ export interface ConfigSetMsg {
   name?: string
 }
 
+// Tells the node to download an image, check its sha256, flash it to the
+// next OTA slot and reboot. The node reports progress with
+// firmware.update.status and confirms by reconnecting with the new version in
+// its hello.
+export interface FirmwareUpdateMsg {
+  type: 'firmware.update'
+  version: string
+  url: string
+  sha256: string
+  size: number
+}
+
 export interface StatusRequestMsg {
   type: 'status.request'
 }
 
-export type ServerMessage = WelcomeMsg | JobOfferMsg | ConfigSetMsg | StatusRequestMsg
+export type ServerMessage = WelcomeMsg | JobOfferMsg | ConfigSetMsg | StatusRequestMsg | FirmwareUpdateMsg
 
 export function envelopeFor<T extends ServerMessage>(msg: T): T & { v: number; id: string; ts: string } {
   return { v: PROTOCOL_VERSION, id: crypto.randomUUID(), ts: new Date().toISOString(), ...msg }

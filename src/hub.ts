@@ -27,6 +27,12 @@ interface NodeRow {
   id: string
   name: string
   firmware: string | null
+  firmware_env: string | null
+  details: string | null
+  update_target: string | null
+  update_status: string | null
+  update_message: string | null
+  update_at: Date | null
   state: string
   error: unknown
   printer: unknown
@@ -49,6 +55,10 @@ export interface PrinterView {
   state: string
   error: unknown
   firmware: string | null
+  firmware_env: string | null
+  details: string | null
+  // Last remote firmware update: target version and how far it got.
+  update: { target: string | null; status: string; message: string | null; at: string | null } | null
   printer: unknown
   roll: unknown
   node: unknown
@@ -64,6 +74,11 @@ function toView(r: NodeRow): PrinterView {
     state: r.online ? r.state : 'offline',
     error: r.error,
     firmware: r.firmware,
+    firmware_env: r.firmware_env,
+    details: r.details,
+    update: r.update_status
+      ? { target: r.update_target, status: r.update_status, message: r.update_message, at: r.update_at?.toISOString() ?? null }
+      : null,
     printer: r.printer,
     roll: r.roll,
     node: r.health,
@@ -287,9 +302,15 @@ export class Hub {
     switch (msg.type) {
       case 'hello':
         await this.db.query(
-          `update nodes set firmware = $2, printer = coalesce($3, printer), last_seen = now() where id = $1`,
-          [nodeId, msg.firmware, msg.printer ? JSON.stringify(msg.printer) : null],
+          `update nodes set firmware = $2, printer = coalesce($3, printer), last_seen = now(),
+             firmware_env = coalesce($4, firmware_env), details = coalesce($5, details),
+             -- A reconnect on the version an update was aiming for completes it.
+             update_status = case when update_target is not null and update_target = $2 then 'done' else update_status end,
+             update_message = case when update_target is not null and update_target = $2 then null else update_message end
+           where id = $1`,
+          [nodeId, msg.firmware, msg.printer ? JSON.stringify(msg.printer) : null, msg.firmware_env ?? null, msg.details ?? null],
         )
+        await this.applyNodeLocation(nodeId, msg)
         if (msg.name) await this.applyNodeSideName(nodeId, msg.name)
         await this.broadcastPrinter(nodeId)
         return
@@ -317,6 +338,14 @@ export class Hub {
         await this.broadcastPrinter(nodeId)
         return
 
+      case 'firmware.update.status':
+        await this.db.query(
+          `update nodes set update_status = $2, update_message = $3, update_at = now() where id = $1 and update_target is not null`,
+          [nodeId, msg.status, msg.message ?? null],
+        )
+        await this.broadcastPrinter(nodeId)
+        return
+
       case 'job.update':
         await this.updateJobFromNode(nodeId, msg.job_id, msg.status, msg.message ?? null)
         return
@@ -330,13 +359,50 @@ export class Hub {
         // A location pinned by hand in the web app always wins.
         const { rowCount } = await this.db.query(
           `update nodes set lat = $2, lon = $3, accuracy_m = $4, location_source = 'wifi', location_at = now()
-           where id = $1 and coalesce(location_source, '') <> 'manual'`,
+           where id = $1 and coalesce(location_source, '') not in ('manual', 'node')`,
           [nodeId, fix.lat, fix.lon, fix.accuracy_m],
         )
         if (rowCount) await this.broadcastPrinter(nodeId)
         return
       }
     }
+  }
+
+  // What the node says about its own position (AT+location / web UI): fixed
+  // coordinates are kept as source 'node'; 'off' drops a Wi-Fi fix; 'auto'
+  // hands control back to Wi-Fi. A location pinned in the web app always wins.
+  private async applyNodeLocation(nodeId: string, msg: Extract<NodeMessage, { type: 'hello' }>): Promise<void> {
+    if (msg.location_mode === 'fixed' && msg.location) {
+      await this.db.query(
+        `update nodes set lat = $2, lon = $3, accuracy_m = null, location_source = 'node', location_at = now()
+         where id = $1 and coalesce(location_source, '') <> 'manual'`,
+        [nodeId, msg.location.lat, msg.location.lon],
+      )
+    } else if (msg.location_mode === 'off') {
+      await this.db.query(
+        `update nodes set lat = null, lon = null, accuracy_m = null, location_source = null, location_at = null
+         where id = $1 and coalesce(location_source, '') <> 'manual'`,
+        [nodeId],
+      )
+    } else if (msg.location_mode === 'auto') {
+      await this.db.query(
+        `update nodes set lat = null, lon = null, accuracy_m = null, location_source = null, location_at = null
+         where id = $1 and location_source = 'node'`,
+        [nodeId],
+      )
+    }
+  }
+
+  // Offers the node an image. The caller has already picked a catalog entry
+  // that fits the node. Returns false when the node is offline.
+  async startFirmwareUpdate(nodeId: string, image: { version: string; url: string; sha256: string; size: number }): Promise<boolean> {
+    if (!this.sendToNode(nodeId, { type: 'firmware.update', ...image })) return false
+    await this.db.query(
+      `update nodes set update_target = $2, update_status = 'requested', update_message = null, update_at = now() where id = $1`,
+      [nodeId, image.version],
+    )
+    await this.broadcastPrinter(nodeId)
+    return true
   }
 
   // A rename done on the node itself (its own web UI). Accepted unless the

@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AccessPoint } from '../src/protocol.js'
 import { decodePayload } from '../src/routes/api.js'
@@ -277,6 +280,151 @@ describe('location', () => {
     await new Promise(r => setTimeout(r, 200))
     printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
     expect(printer.location).toMatchObject({ lat: 47.37, source: 'wifi' })
+    node.close()
+  })
+})
+
+describe('details and node-side location', () => {
+  it('shows the details a node reports and keeps them across a hello without any', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '1.0.0', details: 'Front desk' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].details).toBe('Front desk')
+    node.send({ type: 'hello', firmware: '1.0.0' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].details).toBe('Front desk')
+    node.send({ type: 'hello', firmware: '1.0.0', details: '' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].details).toBe('')
+    node.close()
+  })
+
+  it('takes fixed coordinates from the node, which beat Wi-Fi but not a manual pin', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '1.0.0', location_mode: 'fixed', location: { lat: 10, lon: 20 } })
+    await new Promise(r => setTimeout(r, 150))
+    const get = async () => (await api(server, 'GET', '/api/printers')).json.printers[0].location
+    expect(await get()).toMatchObject({ lat: 10, lon: 20, source: 'node' })
+
+    node.send({ type: 'wifi.scan', aps: [{ bssid: 'a4:2b:b0:11:22:33', rssi: -48 }, { bssid: '3c:84:6a:44:55:66', rssi: -71 }] })
+    await new Promise(r => setTimeout(r, 150))
+    expect(await get()).toMatchObject({ lat: 10, source: 'node' })
+
+    await api(server, 'PUT', `/api/printers/${creds.node_id}/location`, { lat: 1, lon: 2 }, ADMIN)
+    node.send({ type: 'hello', firmware: '1.0.0', location_mode: 'fixed', location: { lat: 10, lon: 20 } })
+    await new Promise(r => setTimeout(r, 150))
+    expect(await get()).toMatchObject({ lat: 1, lon: 2, source: 'manual' })
+
+    await api(server, 'DELETE', `/api/printers/${creds.node_id}/location`, undefined, ADMIN)
+    node.send({ type: 'hello', firmware: '1.0.0', location_mode: 'off' })
+    await new Promise(r => setTimeout(r, 150))
+    expect(await get()).toBeNull()
+    node.close()
+  })
+
+  it('drops a node-side position when the node goes back to auto', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '1.0.0', location_mode: 'fixed', location: { lat: 10, lon: 20 } })
+    node.send({ type: 'hello', firmware: '1.0.0', location_mode: 'auto' })
+    await new Promise(r => setTimeout(r, 200))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].location).toBeNull()
+    node.close()
+  })
+})
+
+describe('remote firmware updates', () => {
+  let webRoot: string
+  const image = Buffer.from('firmware-image-bytes')
+
+  beforeEach(async () => {
+    webRoot = await mkdtemp(path.join(tmpdir(), 'stikka-fw-'))
+    await mkdir(path.join(webRoot, 'firmware', 'board-a'), { recursive: true })
+    await writeFile(path.join(webRoot, 'firmware', 'index.json'), JSON.stringify({ default: 'board-a', environments: [{ env: 'board-a' }, { env: 'ghost' }, { env: '../evil' }] }))
+    await writeFile(path.join(webRoot, 'firmware', 'board-a', 'manifest.json'), JSON.stringify({ version: '1.2.0+abc1234' }))
+    await writeFile(path.join(webRoot, 'firmware', 'board-a', 'firmware.bin'), image)
+    server.config.WEB_ROOT = webRoot
+  })
+
+  it('lists the catalog for the admin only, skipping incomplete or unsafe entries', async () => {
+    expect((await api(server, 'GET', '/api/admin/firmware')).status).toBe(401)
+    const { json } = await api(server, 'GET', '/api/admin/firmware', undefined, ADMIN)
+    expect(json.firmware).toEqual([
+      {
+        env: 'board-a',
+        version: '1.2.0+abc1234',
+        size: image.length,
+        sha256: createHash('sha256').update(image).digest('hex'),
+        url: `${server.base}/firmware/board-a/firmware.bin`,
+        is_default: true,
+      },
+    ])
+  })
+
+  it('pushes the image for the node\'s environment and tracks the update to completion', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '1.0.0', firmware_env: 'board-a' })
+    await new Promise(r => setTimeout(r, 150))
+
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {})).status).toBe(401)
+    const res = await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {}, ADMIN)
+    expect(res.status).toBe(202)
+    expect(res.json.update).toMatchObject({ target: '1.2.0+abc1234', status: 'requested' })
+
+    const offer = await node.next(m => m.type === 'firmware.update')
+    expect(offer).toMatchObject({
+      version: '1.2.0+abc1234',
+      url: `${server.base}/firmware/board-a/firmware.bin`,
+      sha256: createHash('sha256').update(image).digest('hex'),
+      size: image.length,
+    })
+
+    // Another request while one is running is refused.
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {}, ADMIN)).status).toBe(409)
+
+    node.send({ type: 'firmware.update.status', version: '1.2.0+abc1234', status: 'downloading' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].update.status).toBe('downloading')
+
+    // The node reboots and says hello with the new version.
+    node.send({ type: 'hello', firmware: '1.2.0+abc1234', firmware_env: 'board-a' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0]).toMatchObject({
+      firmware: '1.2.0+abc1234',
+      update: { target: '1.2.0+abc1234', status: 'done' },
+    })
+    node.close()
+  })
+
+  it('records a failure the node reports', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '1.0.0', firmware_env: 'board-a' })
+    await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {}, ADMIN)
+    node.send({ type: 'firmware.update.status', status: 'failed', message: 'checksum mismatch' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].update).toMatchObject({ status: 'failed', message: 'checksum mismatch' })
+    node.close()
+  })
+
+  it('needs an environment for nodes that do not report one, and an online node', async () => {
+    const creds = await enroll(server, 'p1')
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {}, ADMIN)).status).toBe(409)
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'hello', firmware: '0.9.0' })
+    await new Promise(r => setTimeout(r, 150))
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, {}, ADMIN)).status).toBe(400)
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, { env: 'nope' }, ADMIN)).status).toBe(404)
+    expect((await api(server, 'POST', `/api/printers/${creds.node_id}/firmware`, { env: 'board-a' }, ADMIN)).status).toBe(202)
     node.close()
   })
 })

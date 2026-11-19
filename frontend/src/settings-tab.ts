@@ -7,13 +7,11 @@ import {
   adminLogin,
   adminLogout,
   changeAdminPassword,
-  deleteServerPrinter,
-  getServerPrinterEntries,
   hasAdminToken,
-  onServerPrintersChanged,
   resetServerStats,
   saveServerSettings,
 } from './server-client'
+import { buildPrinterManagement } from './printer-management'
 import { btn, el, section, select, toggle } from './dom-helpers'
 
 export interface HideableTab {
@@ -126,34 +124,10 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       }
     })
 
-    // ── Printers ──
-    const printersEl = el('div', { class: 'settings-printers' })
-    const printerMsg = status()
-    const removePrinter = async (nodeId: string, name: string): Promise<void> => {
-      if (!window.confirm(`Delete printer "${name}"? It has to be paired again to be used.`)) return
-      try {
-        await deleteServerPrinter(nodeId)
-        printerMsg.set(`Deleted "${name}".`, true)
-      } catch (e) {
-        fail(printerMsg, e)
-      }
-    }
-    const renderPrinters = (): void => {
-      const offline = getServerPrinterEntries().filter(p => !p.online && p.printer.nodeId)
-      if (offline.length === 0) {
-        printersEl.replaceChildren(el('p', {}, 'No offline printers.'))
-        return
-      }
-      printersEl.replaceChildren(
-        ...offline.map(p => el('div', { class: 'settings-row' },
-          el('span', { class: 'settings-grow' }, p.printer.name),
-          btn('Delete', 'btn btn-danger btn-small', () => { void removePrinter(p.printer.nodeId ?? '', p.printer.name) }),
-        )),
-      )
-    }
-    renderPrinters()
+    // ── Printers (remote management sub-tab) ──
     stopPrinters()
-    stopPrinters = onServerPrintersChanged(renderPrinters)
+    const management = buildPrinterManagement(status, fail)
+    stopPrinters = management.stop
 
     // ── Stats ──
     const statsMsg = status()
@@ -184,7 +158,7 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       }
     })
 
-    root.replaceChildren(
+    const siteView = el('div', {},
       section('Title',
         el('p', {}, 'Shown in the header and the browser tab.'),
         titleInput,
@@ -202,12 +176,15 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
         el('p', {}, 'Saves the title, visible tabs and themes.'),
         el('div', { class: 'settings-row' }, saveBtn),
         saveMsg.el,
-      ),
-      section('Unused printers',
-        el('p', {}, 'Printers that are currently offline. Deleting one revokes it.'),
-        printersEl,
-        printerMsg.el,
-      ),
+      )
+    )
+    const sessionSection = section('Session',
+      el('div', { class: 'settings-row' }, btn('Log out', 'btn btn-outline', () => {
+        adminLogout()
+        showLogin()
+      })),
+    )
+    siteView.append(
       section('Statistics',
         el('div', { class: 'settings-row' }, resetBtn),
         statsMsg.el,
@@ -218,13 +195,22 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
         el('div', { class: 'settings-row' }, pwBtn),
         pwMsg.el,
       ),
-      section('Session',
-        el('div', { class: 'settings-row' }, btn('Log out', 'btn btn-outline', () => {
-          adminLogout()
-          showLogin()
-        })),
-      ),
+      sessionSection,
     )
+
+    // Sub-tabs: Site (look and feel, password) and Printers (remote management).
+    const views: Array<{ name: string; view: HTMLElement }> = [
+      { name: 'Site', view: siteView },
+      { name: 'Printers', view: management.el },
+    ]
+    const subBtns = views.map(({ name }, i) => btn(name, 'tab-btn' + (i === 0 ? ' active' : ''), () => selectView(i)))
+    const body = el('div')
+    const selectView = (i: number): void => {
+      subBtns.forEach((b, j) => b.classList.toggle('active', j === i))
+      body.replaceChildren(views[i].view)
+    }
+    root.replaceChildren(el('div', { class: 'tab-bar settings-subtabs' }, ...subBtns), body)
+    selectView(0)
   }
 
   if (hasAdminToken()) showAdmin()

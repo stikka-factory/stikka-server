@@ -33,7 +33,8 @@ export interface PrinterInfo {
   nodeId?: string
   name: string
   serial: string
-  location: string
+  // Free text the node reports (AT+details), shown next to the name.
+  details: string
   type: string
   dpi: number
   label: {

@@ -31,7 +31,7 @@ Back up the `pg_data` and `app_data` volumes (`app_data` holds uploaded fonts), 
 
 ## Adding a printer
 
-1. Get a pairing code -- the web app's **Add a Printer** section (ESP32 Flasher tab) does this with a button, or:
+1. Get a pairing code -- the web app's **Add a Printer** section (Add printer tab) does this with a button, or:
    ```bash
    curl -X POST https://$DOMAIN/api/pairing-codes \
      -H 'content-type: application/json' -d '{"name": "front-desk"}'
@@ -78,7 +78,7 @@ Open to anyone with the link (same as today's app):
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/api/printers` | All nodes with status, roll, location |
+| GET | `/api/printers` | All nodes with status, roll, location, `details`, `firmware`, `firmware_env` and the last `update` |
 | POST | `/api/jobs` | `{node_id, payload_type, payload_encoding, payload, copies?}`, same payload shapes the frontend already builds |
 | GET | `/api/jobs/:id` | Job status |
 | GET | `/api/stats` | Print counters: `{total, unassigned, printers: {<node_id>: counts}}`. `unassigned` holds prints from before per-printer tracking |
@@ -95,6 +95,8 @@ Admin (`Authorization: Bearer $ADMIN_TOKEN`), for managing an already-enrolled n
 | PATCH | `/api/printers/:id` | `{name}`; pushed to the node |
 | DELETE | `/api/printers/:id` | Revoke |
 | PUT, DELETE | `/api/printers/:id/location` | Pin `{lat, lon}` by hand / go back to Wi-Fi location |
+| GET | `/api/admin/firmware` | Firmware images this server can push: `env`, `version`, `size`, `sha256`, `url` |
+| POST | `/api/printers/:id/firmware` | Update the node to the image for its build (`{env}` only for nodes that don't report one); 409 if offline or already updating |
 
 Node (`Authorization: Bearer <node_id>.<node_secret>`):
 
@@ -110,13 +112,15 @@ Every WebSocket message is a JSON object with `v` (1), `type`, `id` and `ts` (IS
 
 | Direction | `type` | |
 | --- | --- | --- |
-| node → server | `hello` | After connecting: `firmware`, `chip_id`, `printer`, optional `name` |
+| node → server | `hello` | After connecting: `firmware`, `firmware_env`, `chip_id`, `printer`, optional `name`, `details` (free text), `location_mode` (`auto` \| `fixed` with `location: {lat, lon}` \| `off`) |
 | node → server | `status` | On every change and at least every 60 s: `state`, `error`, `printer`, `roll`, `node`, optional `name` |
 | node → server | `job.update` | `job_id`, `status` (`accepted`, `downloading`, `printing`, `done`, `failed`), `message` |
 | node → server | `wifi.scan` | `aps: [{bssid, rssi, channel?}]`, on boot and daily |
 | server → node | `welcome` | `node_id`, `name`, `server_time`, `ping_interval_s` |
 | server → node | `job.offer` | `job_id`, `payload_type`, `payload_size`, `payload_sha256`, `payload_url`, `copies`, `expires_at` |
+| node → server | `firmware.update.status` | `status` (`downloading` \| `flashing` \| `rebooting` \| `failed`), `version`, `message?` |
 | server → node | `config.set` | `name` |
+| server → node | `firmware.update` | `version`, `url`, `sha256`, `size`: download, verify, flash the next OTA slot, reboot |
 | server → node | `status.request` | Send a fresh `status` |
 
 ```json
@@ -135,4 +139,5 @@ Every WebSocket message is a JSON object with `v` (1), `type`, `id` and `ts` (IS
 - A name sent by the node (renamed in its own web UI) is accepted unless another printer has it; then the server answers with `config.set` carrying the current name.
 - The server pings every `PING_INTERVAL_S` (20 s). A node that misses two pings is marked offline. Only one connection per node is kept; a new one replaces the old.
 - Jobs not picked up within `JOB_TTL_S` (5 min) expire instead of printing late. Pending jobs are offered again on reconnect, so nodes must ignore a `job_id` they have already printed.
-- Location: `GEO_PROVIDER=beacondb` (free, no key) or `google` (`GEO_API_KEY`). A location pinned by hand always wins over Wi-Fi.
+- Location: with `location_mode: auto` the node sends a Wi-Fi scan and `GEO_PROVIDER=beacondb` (free, no key) or `google` (`GEO_API_KEY`) turns it into coordinates. A node can instead report fixed coordinates (`fixed`) or none (`off`). Precedence: a pin set by hand in the web app, then node-side coordinates, then Wi-Fi.
+- Remote firmware updates (Settings > Printers): the images are the build output of stikka-esp32's `scripts/build-firmware.sh`, vendored in `frontend/public/firmware` and served at `/firmware`. The node reports the build it runs (`firmware_env`) and is offered that build's image. It checks the sha256 before the new slot becomes bootable, waits for running prints to finish, and confirms by reconnecting with the new version. Only nodes running firmware that reports `firmware_env` can be updated this way; flash older ones once over USB.

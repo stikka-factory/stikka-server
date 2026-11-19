@@ -1,5 +1,6 @@
 import * as api from './api'
 import { el, btn, select, section } from './dom-helpers'
+import { buildAtCommissionSection } from './at-commission'
 
 interface FirmwareEnvEntry {
   env: string
@@ -12,6 +13,11 @@ interface RawFirmwareEnv {
   basePath: string
   manifest?: string
   files?: { firmware?: string }
+}
+
+interface FirmwareIndex {
+  default?: string
+  environments?: RawFirmwareEnv[]
 }
 
 function resolveEntry(raw: RawFirmwareEnv): FirmwareEnvEntry {
@@ -60,11 +66,12 @@ export function buildESP32FlasherTab(): HTMLElement {
   fetch(firmwareIndexURL, { cache: 'no-store' })
     .then(async res => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return res.json() as Promise<{ environments?: RawFirmwareEnv[] }>
+      return res.json() as Promise<FirmwareIndex>
     })
     .then(index => {
       const rawEnvs = index.environments ?? []
-      const first = rawEnvs[0]
+      // The index names the default build (the bling variant); fall back to the first.
+      const first = rawEnvs.find(e => e.env === index.default) ?? rawEnvs[0]
       if (!first) {
         throw new Error('No firmware environments found in index.json')
       }
@@ -84,7 +91,7 @@ export function buildESP32FlasherTab(): HTMLElement {
     })
 
   root.append(
-    section('ESP32 Stikka Firmware',
+    section('1. Flash the firmware',
       statusEl,
       selectorWrap,
       directFlashWrap,
@@ -99,6 +106,7 @@ export function buildESP32FlasherTab(): HTMLElement {
         el('code', {}, '1.2.3.4'),
       ),
     ),
+    buildAtCommissionSection(),
     buildPairingSection(),
   )
 

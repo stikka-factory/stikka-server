@@ -12,11 +12,14 @@ import { z } from 'zod'
 import { adminTokenMatches, bearerToken, hashPassword, newPairingCode, passwordMatchesHash } from '../auth.js'
 import type { Config } from '../config.js'
 import type { Db } from '../db.js'
+import { listFirmware } from '../firmware.js'
 import { isStatsKind, NameTakenError, type Hub } from '../hub.js'
 import { PayloadType } from '../protocol.js'
 
 const PairingBody = z.object({ name: z.string().max(64).optional() })
 const RenameBody = z.object({ name: z.string() })
+// env: only needed for a node that predates firmware_env in its hello.
+const FirmwareBody = z.object({ env: z.string().max(64).optional() })
 const LocationBody = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
 
 // Same payload shapes the frontend's MQTT path produces today
@@ -197,6 +200,35 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.delete<{ Params: { id: string } }>('/api/printers/:id/location', { preHandler: requireAdmin }, async req => {
     await hub.clearManualLocation(req.params.id)
     return hub.getPrinter(req.params.id)
+  })
+
+  // ── Remote firmware updates ────────────────────────────────────────────
+
+  app.get('/api/admin/firmware', { preHandler: requireAdmin }, async () => ({ firmware: await listFirmware(config) }))
+
+  // Pushes the image matching the node's build environment (or `env`, for
+  // nodes that don't report one yet) to the node, which flashes it and
+  // reboots. Progress arrives as printer.updated events on /api/ws.
+  app.post<{ Params: { id: string } }>('/api/printers/:id/firmware', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = FirmwareBody.safeParse(req.body ?? {})
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    const printer = await hub.getPrinter(req.params.id)
+    if (!printer) return reply.code(404).send({ error: 'not_found' })
+    if (!printer.online) return reply.code(409).send({ error: 'offline', message: 'The printer is offline.' })
+    if (printer.update && ['requested', 'downloading', 'flashing', 'rebooting'].includes(printer.update.status)) {
+      const age = printer.update.at ? Date.now() - Date.parse(printer.update.at) : Infinity
+      // A stuck update (node vanished mid-way) must not block retries forever.
+      if (age < 5 * 60_000) return reply.code(409).send({ error: 'update_in_progress', message: 'An update is already in progress.' })
+    }
+    const env = printer.firmware_env ?? body.data.env
+    if (!env) return reply.code(400).send({ error: 'unknown_env', message: 'This printer does not report its build; choose one.' })
+    const image = (await listFirmware(config)).find(i => i.env === env)
+    if (!image) return reply.code(404).send({ error: 'no_firmware', message: `No firmware available for "${env}".` })
+    const { version, url, sha256, size } = image
+    if (!(await hub.startFirmwareUpdate(req.params.id, { version, url, sha256, size }))) {
+      return reply.code(409).send({ error: 'offline', message: 'The printer is offline.' })
+    }
+    return reply.code(202).send(await hub.getPrinter(req.params.id))
   })
 
   // ── Jobs ───────────────────────────────────────────────────────────────

@@ -21,6 +21,27 @@ interface ServerPrinter {
   } | null
   roll: { state: 'ok' | 'low' | 'empty'; source: string } | null
   location: { lat: number; lon: number } | null
+  details?: string | null
+  firmware?: string | null
+  firmware_env?: string | null
+  update?: FirmwareUpdateState | null
+}
+
+// Last remote firmware update of a printer.
+export interface FirmwareUpdateState {
+  target: string | null
+  status: 'requested' | 'downloading' | 'flashing' | 'rebooting' | 'failed' | 'done'
+  message: string | null
+  at: string | null
+}
+
+export interface FirmwareImage {
+  env: string
+  version: string
+  size: number
+  sha256: string
+  url: string
+  is_default: boolean
 }
 
 export interface ServerPrinterEntry {
@@ -29,6 +50,9 @@ export interface ServerPrinterEntry {
   busy: boolean
   lastError: string | null
   roll: 'ok' | 'low' | 'empty'
+  firmware: string | null
+  firmwareEnv: string | null
+  update: FirmwareUpdateState | null
   coords: { lat: number; lon: number } | null
 }
 
@@ -73,7 +97,7 @@ function toPrinterInfo(p: ServerPrinter, index: number): PrinterInfo {
     nodeId: p.node_id,
     name: p.name,
     serial: '',
-    location: p.location ? `${p.location.lat.toFixed(5)}, ${p.location.lon.toFixed(5)}` : '',
+    details: p.details ?? '',
     type: p.printer?.protocol ?? 'zpl',
     dpi: num(p.printer?.dpi, 203),
     label: {
@@ -104,6 +128,9 @@ export function getServerPrinterEntries(): ServerPrinterEntry[] {
       busy: p.state === 'printing',
       lastError: p.error ? (p.error.message ?? p.error.code) : null,
       roll: p.roll?.state ?? 'ok',
+      firmware: p.firmware ?? null,
+      firmwareEnv: p.firmware_env ?? null,
+      update: p.update ?? null,
       coords: p.location ? { lat: p.location.lat, lon: p.location.lon } : null,
     }))
 }
@@ -335,6 +362,19 @@ export async function changeAdminPassword(newPassword: string): Promise<void> {
 
 export async function deleteServerPrinter(nodeId: string): Promise<void> {
   await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}`, { method: 'DELETE' })
+}
+
+export async function fetchFirmwareCatalog(): Promise<FirmwareImage[]> {
+  return (await adminRequest<{ firmware: FirmwareImage[] }>('/api/admin/firmware')).firmware
+}
+
+// Asks the printer to download and flash the image for its build (or `env`,
+// for printers that don't report one). Progress arrives as printer updates.
+export async function requestFirmwareUpdate(nodeId: string, env?: string): Promise<void> {
+  await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}/firmware`, {
+    method: 'POST',
+    body: JSON.stringify(env ? { env } : {}),
+  })
 }
 
 export async function resetServerStats(): Promise<void> {

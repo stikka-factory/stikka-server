@@ -58,8 +58,8 @@ export async function initApp(
       ? `${p.label.width}×${p.label.length}mm`
       : `${p.label.width}mm endless`
     const serial = p.serial ? ` · ${p.serial}` : ''
-    const location = p.location ? ` (${p.location})` : ''
-    return `${p.name}${serial}${location} · ${p.label.isRound ? 'ø' : ''}${shape}`
+    const details = p.details ? ` (${p.details})` : ''
+    return `${p.name}${serial}${details} · ${p.label.isRound ? 'ø' : ''}${shape}`
   }
 
   // ── Webcam ──
@@ -243,7 +243,7 @@ export async function initApp(
     ...(cableLabelEnabled ? [{ id: 'cable-label', name: 'Cable Label' }] : []),
     { id: 'map', name: 'Map' },
     { id: 'about', name: 'About' },
-    { id: 'esp32-flasher', name: 'ESP32 Flasher' },
+    { id: 'esp32-flasher', name: 'Add printer' },
     { id: 'fonts', name: 'Fonts' },
   ]
   const tabDefs: Array<{ id: string; name: string; panelId: string }> = [
@@ -254,7 +254,7 @@ export async function initApp(
     { id: 'cable-label', name: 'Cable Label', panelId: 'tab-cable' },
     { id: 'map', name: 'Map', panelId: 'tab-map' },
     { id: 'about', name: 'About', panelId: 'tab-about' },
-    { id: 'esp32-flasher', name: 'ESP32 Flasher', panelId: 'tab-esp32-flasher' },
+    { id: 'esp32-flasher', name: 'Add printer', panelId: 'tab-esp32-flasher' },
     { id: 'fonts', name: 'Fonts', panelId: 'tab-fonts' },
     { id: 'settings', name: 'Settings', panelId: 'tab-settings' },
   ]
@@ -266,7 +266,7 @@ export async function initApp(
   const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
     .filter(t => tabEnabled(t.id))
     .map((t, i) => ({ name: t.name, panel: el('div', { class: 'tab-panel' + (i === 0 ? ' active' : ''), id: t.panelId }) }))
-  const rightTabNames = new Set(['ESP32 Flasher', 'Fonts', 'Settings'])
+  const rightTabNames = new Set(['Add printer', 'Fonts', 'Settings'])
   const firstRightTabIndex = allTabs.findIndex(t => rightTabNames.has(t.name))
   const tabBtns: HTMLButtonElement[] = []
   const tabPanels = allTabs.map(t => t.panel)
