@@ -7,8 +7,9 @@ import { el } from './dom-helpers'
 import { getServerPrinterEntries } from './server-client'
 
 // Map of every printer that has coordinates (from Wi-Fi geolocation or a pin
-// set by hand). Markers are circle markers rather than Leaflet's default
-// image icon, which bundlers can't resolve.
+// set by hand). Markers are inline-SVG pins (a printer symbol, coloured by
+// printer type) rather than Leaflet's default image icon, which bundlers can't
+// resolve.
 export function buildMapTab(): { root: HTMLElement; refresh: () => void; show: () => void; hasMarkers: () => boolean } {
   const mapEl = el('div', { class: 'map-view' })
   const root = el('div', { class: 'tab-content' }, mapEl)
@@ -31,11 +32,30 @@ export function buildMapTab(): { root: HTMLElement; refresh: () => void; show: (
     return map
   }
 
-  function colorOf(online: boolean, roll: string): string {
-    if (!online) return '#888888'
-    if (roll === 'empty') return '#ea6f82'
-    if (roll === 'low') return '#f88a30'
-    return '#75b44b'
+  // Pin colour per printer type; offline printers are greyed out and a low or
+  // empty roll shows as a coloured dot on the pin.
+  function typeColor(type: string): string {
+    switch (type) {
+      case 'brother_ql': case 'ql': return '#3b82c4'
+      case 'seiko_slp': case 'seiko': return '#9a5fc7'
+      case 'zpl': case 'zebra': return '#e08a1e'
+      default: return '#5a6b5a'
+    }
+  }
+
+  function printerIcon(type: string, online: boolean, roll: string): L.DivIcon {
+    const fill = online ? typeColor(type) : '#888888'
+    const dot = online && roll !== 'ok'
+      ? `<circle cx="27" cy="9" r="5" fill="${roll === 'empty' ? '#ea6f82' : '#f88a30'}" stroke="#001300" stroke-width="1.5"/>`
+      : ''
+    const html = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42">
+      <path d="M16 41C16 41 2 26 2 16a14 14 0 0 1 28 0c0 10-14 25-14 25z" fill="${fill}" stroke="#001300" stroke-width="2"/>
+      <g fill="#fff" stroke="#001300" stroke-width="1.2" stroke-linejoin="round">
+        <rect x="11" y="6.5" width="10" height="5" rx="0.6"/>
+        <rect x="8" y="11.5" width="16" height="8" rx="1.5" fill="#f2f2f2"/>
+        <rect x="11" y="16.5" width="10" height="7" rx="0.6"/>
+      </g>${dot}</svg>`
+    return L.divIcon({ html, className: online ? 'printer-pin' : 'printer-pin printer-pin-offline', iconSize: [32, 42], iconAnchor: [16, 41], popupAnchor: [0, -36], tooltipAnchor: [14, -22] })
   }
 
   function fitAll(): void {
@@ -62,9 +82,8 @@ export function buildMapTab(): { root: HTMLElement; refresh: () => void; show: (
         el('br'),
         `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
       )
-      L.circleMarker([lat, lon], {
-        radius: 9, weight: 2, color: '#001300', fillColor: colorOf(e.online, e.roll), fillOpacity: 0.9,
-      }).bindPopup(popup).bindTooltip(e.printer.name).addTo(layer!)
+      L.marker([lat, lon], { icon: printerIcon(e.printer.type, e.online, e.roll) })
+        .bindPopup(popup).bindTooltip(e.printer.name).addTo(layer!)
     }
     if (located.length && (!fitted || !hadMarkers)) fitAll()
   }
