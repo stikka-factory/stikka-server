@@ -55,17 +55,23 @@ Firmware source: [github.com/stikka-factory/stikka-esp32](https://github.com/sti
 
 ### Add a new printer
 
+Everything happens on the **Add printer** tab, in a Chromium-based browser (Chrome, Edge).
+
 1. On the ESP32 board there are 2 open solder jumpers, they need to be bridged.
-2. Connect to the USB port named **COM** for flashing.
-3. Flash the ESP using the **Add printer** tab of this app, choosing the build for your board. The same tab can commission the board over USB (Web Serial, Chromium browsers): enter the Wi-Fi, printer and location details, hold BOOT for 10 s when asked, and it sends the AT settings and a pairing code for you.
-4. If the ESP32 isn't connected to a known network, it makes its own named `Stikka-XXXXXX`.
-5. Connect to it using the password `stikkaesp32`.
-6. The WebUI is on IP `1.2.3.4`. It leads you through the setup process:
-   - Pick the Wi-Fi network. After setting the WLAN or changing the printer type the ESP32 restarts.
-   - Get a **pairing code** with the *Add a Printer* button in the Add printer tab and enter it together with this server's address. Codes work once and expire after 15 minutes.
-7. Give the printer a name, and optionally *details* (free text such as "2nd floor, lab"), which are shown in the printer lists. The name is kept when the printer pairs.
-   - *Location* is coordinates only: `auto` (the default, looked up from a Wi-Fi scan taken on every restart), fixed coordinates, or off. An admin can also pin a printer on the map.
-8. The ESP32 WebUI is reachable under `<name>.local` (slugified: **Test_Brother** becomes `test-brother.local`).
+2. Connect the board's USB port named **COM** to your computer.
+3. **Flash the firmware.** In *1. Flash the firmware* pick the build for your board (`esp32-s3-n16r8` or `esp32-s3-n8r2`) and press **Flash Stikka Firmware**.
+4. **Commission it.** In *Commission over USB (AT)* fill in the form:
+   - **Wi-Fi network** and **password** (empty for an open network).
+   - **Printer name** (optional) and **details** (optional free text, such as "2nd floor, lab"), which are shown in the printer lists.
+   - **Location:** *Automatic* (the server locates the printer from nearby Wi-Fi, repeated on every restart), *Fixed coordinates* (`47.3769, 8.5417`) or *None*.
+   - **Printer type**, plus host and port for a network printer.
+   - **Resolution, label width and label length** (optional; length 0 means endless).
+   - **Admin password** for the printer's own web page (optional).
+5. Press **Connect and commission…** and choose the board's serial port. When asked, hold the board's **BOOT** button for 10 seconds until its LED shows config mode. The page then sends all settings, requests a pairing code and enters it for you, and reports *Done: the printer is paired and online* once it has connected.
+
+The printer now shows up in the printer lists, and its name is kept.
+
+**Without the form:** *Add a Printer* at the bottom of the tab gives a one-time pairing code (valid once, 15 minutes). If the ESP32 can't join a known Wi-Fi network it makes its own, named `Stikka-XXXXXX` (password `stikkaesp32`, web page at `1.2.3.4`). Connect to it, pick the Wi-Fi network and printer type, and enter the code with this server's address. The printer's web page is then reachable under `<name>.local` (slugified: **Test_Brother** becomes `test-brother.local`).
 
 ### Updating the printer
 
