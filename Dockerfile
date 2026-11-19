@@ -3,14 +3,14 @@
 # The web app's source lives in frontend/ (vendored from stikka-mqtt as a
 # git subtree). Full Debian image: it already has bash and the GNU find
 # that scripts/generate-fonts-index.sh needs (busybox find lacks -printf).
-FROM node:22 AS web
+FROM node:24 AS web
 WORKDIR /src
 COPY scripts/generate-fonts-index.sh ./scripts/generate-fonts-index.sh
 COPY frontend ./frontend
 WORKDIR /src/frontend
 RUN npm ci && BASE_PATH=/ npm run build
 
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -18,7 +18,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data WEB_ROOT=/app/public
 COPY --from=build /app/node_modules ./node_modules
