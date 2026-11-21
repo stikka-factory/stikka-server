@@ -14,7 +14,7 @@ const bgColor = (pct: number): string => {
   return `rgb(${v},${v},${v})`
 }
 const SIZE = 1000 // square working canvas
-const STORE_KEY = 'citizen40c3-v1'
+const STORE_KEY = 'citizen40c3-v2'
 
 // Categories are the sub-folders listed in index.json. The ones below get a
 // draw position and a default placement; unknown folders are appended on top,
@@ -26,16 +26,17 @@ interface Category {
   def: { anchor: 'top' | 'center' | 'bottom'; cy: number }
   noneChance: number // how often Random leaves this category empty
 }
+// Insertion order = default layer order, bottom (0) to top (8).
 const KNOWN: Record<string, { def: Category['def']; noneChance: number }> = {
   Body:      { def: { anchor: 'top',    cy: 380 },  noneChance: 0 },
   Deco_Body: { def: { anchor: 'center', cy: 620 },  noneChance: 0.6 },
-  Hair:      { def: { anchor: 'center', cy: -80 },  noneChance: 0.3 },
   Head:      { def: { anchor: 'center', cy: 0 },    noneChance: 0 },
-  Eyes:      { def: { anchor: 'center', cy: -60 },  noneChance: 0 },
-  Nose:      { def: { anchor: 'center', cy: 80 },   noneChance: 0.15 },
   Mouth:     { def: { anchor: 'center', cy: 230 },  noneChance: 0 },
-  Deco_Head: { def: { anchor: 'center', cy: -60 },  noneChance: 0.5 },
+  Nose:      { def: { anchor: 'center', cy: 80 },   noneChance: 0.15 },
+  Eyes:      { def: { anchor: 'center', cy: -60 },  noneChance: 0 },
+  Hair:      { def: { anchor: 'center', cy: -80 },  noneChance: 0.3 },
   Hat:       { def: { anchor: 'bottom', cy: -300 }, noneChance: 0.6 },
+  Deco_Head: { def: { anchor: 'center', cy: -60 },  noneChance: 0.5 },
 }
 const KNOWN_ORDER = Object.keys(KNOWN)
 const UNIT = (SIZE * 0.4) / 900 // canvas px per SVG unit (a head is ~900 units wide)
@@ -171,14 +172,6 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     } catch { /* ignore a corrupt save */ }
   }
 
-  // Moves a category's layer to the front of the draw order (the newest pick is always on top).
-  function bringToTop(key: string): void {
-    const k = saved.order.indexOf(key)
-    if (k < 0 || k === saved.order.length - 1) return
-    saved.order.splice(k, 1)
-    saved.order.push(key)
-  }
-
   // Fresh part: head-sized reference box centred on the canvas.
   async function place(cat: Category, file: string): Promise<void> {
     const { ar, vw } = await loadPart(cat.key, file)
@@ -210,7 +203,6 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
         } else {
           await place(c, sel.value)
           saved.active = c.key
-          bringToTop(c.key)
         }
         syncUI()
         persist()
