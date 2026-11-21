@@ -171,6 +171,14 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     } catch { /* ignore a corrupt save */ }
   }
 
+  // Moves a category's layer to the front of the draw order (the newest pick is always on top).
+  function bringToTop(key: string): void {
+    const k = saved.order.indexOf(key)
+    if (k < 0 || k === saved.order.length - 1) return
+    saved.order.splice(k, 1)
+    saved.order.push(key)
+  }
+
   // Fresh part: head-sized reference box centred on the canvas.
   async function place(cat: Category, file: string): Promise<void> {
     const { ar, vw } = await loadPart(cat.key, file)
@@ -202,6 +210,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
         } else {
           await place(c, sel.value)
           saved.active = c.key
+          bringToTop(c.key)
         }
         syncUI()
         persist()
@@ -258,10 +267,10 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   const layerRow = el('div', { class: 'citizen-row' },
     el('span', { class: 'slider-label' }, 'Layer'),
     el('div', { class: 'citizen-row-wide citizen-layer-btns' },
-      layerBtn('Back', 'Send to back', 'back'),
+      layerBtn('Bottom', 'Send to bottom', 'back'),
       layerBtn('Down', 'One layer down', 'down'),
       layerBtn('Up', 'One layer up', 'up'),
-      layerBtn('Front', 'Bring to front', 'front'),
+      layerBtn('Top', 'Bring to top', 'front'),
     ),
   )
   const resetBtn = btn('Reset part', 'btn btn-outline', async () => {
