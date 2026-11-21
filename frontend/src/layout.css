@@ -222,6 +222,18 @@ input[type=range] { width: 100% }
 .select-row { display: flex; align-items: center; gap: 0.5rem }
 .select-row label { min-width: 60px }
 .select-row select { flex: 1; padding: 0.3rem 0.5rem }
+/* In the control panels a select row uses the slider grid (label | control | value),
+   with the control spanning the last two columns, so selects, font pickers and
+   sliders all start and end on the same lines. */
+.controls-col .select-row { display: grid; grid-template-columns: 110px 1fr 52px; gap: 0.5rem }
+.controls-col .select-row label { min-width: 0 }
+.controls-col .select-row > select,
+.controls-col .select-row > .font-picker { grid-column: 2 / -1; min-width: 0; width: 100% }
+/* One control height: selects, font pickers and single-line inputs. */
+.controls-col .select-row > select,
+.controls-col .font-picker-label,
+.controls-col input.text-input { box-sizing: border-box; height: 2.1rem }
+.controls-col .font-picker-label { font-size: 0.8rem; line-height: 1.5rem }
 
 /* ── Font picker ─────────────────────────────────────────────────────────────── */
 .font-picker {
@@ -400,7 +412,7 @@ hr { margin: 0.75rem 0 }
 }
 
 @media (max-width: 420px) {
-  .slider-row, .citizen-row { grid-template-columns: 84px 1fr 40px; gap: 0.35rem }
+  .slider-row, .citizen-row, .controls-col .select-row { grid-template-columns: 84px 1fr 40px; gap: 0.35rem }
   .btn-grid { grid-template-columns: repeat(2, 1fr) }
   .btn { white-space: normal; text-align: center }
   .select-row { flex-wrap: wrap }
