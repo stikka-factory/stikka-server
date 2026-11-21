@@ -4,7 +4,7 @@
 // result goes to the Label tab ("Send to Label") for dithering, text and printing.
 
 import { floydSteinbergDither } from './editor'
-import { el, btn, slider, resetSlider, toggle, section } from './dom-helpers'
+import { el, btn, slider, resetSlider, section } from './dom-helpers'
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizen_Creator_Assets/`
 const BG_DEFAULT_PCT = 8 // near-black: the parts are drawn for a dark background
@@ -211,7 +211,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       label.addEventListener('click', () => {
         if (saved.parts[c.key]) { saved.active = c.key; syncUI(); void repaint() }
       })
-      const row = el('div', { class: 'select-row citizen-part-row' }, label, sel)
+      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel)
       partSelects.set(c.key, sel)
       partRows.set(c.key, row)
       partsBox.append(row)
@@ -231,20 +231,39 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   const yRow = slider('Y (%)', 0, 100, 0.5, 50, edit((p, v) => { p.y = v / 100 }))
   const sRow = slider('Scale (%)', 2, 100, 0.5, 30, edit((p, v) => { p.w = v / 100 }))
   const rRow = slider('Rotate (°)', -180, 180, 1, 0, edit((p, v) => { p.rot = v }))
-  const flipRow = toggle('Flip', false, v => { const p = active(); if (p) { p.flip = v; persist(); void repaint() } })
-  const flipInput = flipRow.querySelector('input') as HTMLInputElement
+  // Same label | control | value grid as the sliders, so every row lines up.
+  const flipInput = el('input', { type: 'checkbox', id: 'citizen-flip' }) as HTMLInputElement
+  flipInput.addEventListener('change', () => { const p = active(); if (p) { p.flip = flipInput.checked; persist(); void repaint() } })
+  const flipRow = el('div', { class: 'citizen-row' }, el('label', { for: 'citizen-flip', class: 'slider-label' }, 'Flip'), flipInput)
   const selTitle = el('p', { class: 'citizen-selected' }, 'Click a part on the canvas, or its name above.')
 
-  function reorder(d: number): void {
-    const k = saved.order.indexOf(saved.active ?? '')
-    const j = k + d
-    if (k < 0 || j < 0 || j >= saved.order.length) return
-    ;[saved.order[k], saved.order[j]] = [saved.order[j], saved.order[k]]
+  // Layer order = draw order, back to front. to: 'back' | 'down' | 'up' | 'front'.
+  function moveLayer(to: 'back' | 'down' | 'up' | 'front'): void {
+    const key = saved.active
+    const k = key ? saved.order.indexOf(key) : -1
+    if (!key || k < 0) return
+    const last = saved.order.length - 1
+    const j = to === 'back' ? 0 : to === 'front' ? last : Math.min(last, Math.max(0, k + (to === 'up' ? 1 : -1)))
+    if (j === k) return
+    saved.order.splice(k, 1)
+    saved.order.splice(j, 0, key)
     persist()
     void repaint()
   }
-  const forwardBtn = btn('Forward', 'btn btn-outline', () => reorder(1))
-  const backwardBtn = btn('Backward', 'btn btn-outline', () => reorder(-1))
+  const layerBtn = (label: string, title: string, to: Parameters<typeof moveLayer>[0]): HTMLButtonElement => {
+    const b = btn(label, 'btn btn-outline btn-small', () => moveLayer(to))
+    b.title = title
+    return b
+  }
+  const layerRow = el('div', { class: 'citizen-row' },
+    el('span', { class: 'slider-label' }, 'Layer'),
+    el('div', { class: 'citizen-row-wide citizen-layer-btns' },
+      layerBtn('Back', 'Send to back', 'back'),
+      layerBtn('Down', 'One layer down', 'down'),
+      layerBtn('Up', 'One layer up', 'up'),
+      layerBtn('Front', 'Bring to front', 'front'),
+    ),
+  )
   const resetBtn = btn('Reset part', 'btn btn-outline', async () => {
     const c = CATS.find(x => x.key === saved.active)
     const p = active()
@@ -253,8 +272,8 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     await place(c, p.file)
     syncUI(); persist(); void repaint()
   })
-  const controlsBox = el('div', {}, selTitle, xRow, yRow, sRow, rRow, flipRow,
-    el('div', { class: 'btn-row' }, forwardBtn, backwardBtn, resetBtn))
+  const controlsBox = el('div', {}, selTitle, xRow, yRow, sRow, rRow, flipRow, layerRow,
+    el('div', { class: 'btn-row' }, resetBtn))
 
   function syncUI(): void {
     for (const c of CATS) {

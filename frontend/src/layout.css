@@ -400,7 +400,7 @@ hr { margin: 0.75rem 0 }
 }
 
 @media (max-width: 420px) {
-  .slider-row { grid-template-columns: 84px 1fr 40px; gap: 0.35rem }
+  .slider-row, .citizen-row { grid-template-columns: 84px 1fr 40px; gap: 0.35rem }
   .btn-grid { grid-template-columns: repeat(2, 1fr) }
   .btn { white-space: normal; text-align: center }
   .select-row { flex-wrap: wrap }
@@ -443,6 +443,12 @@ hr { margin: 0.75rem 0 }
 .citizen-previewing { image-rendering: pixelated }
 .citizen-hint { font-size: 0.8rem; opacity: 0.7; margin-top: 0.5rem }
 .citizen-part-row { border: 1px solid transparent; border-radius: 4px }
+/* Every row in the tab is label | control | value, the same columns as .slider-row. */
+.citizen-row { display: grid; grid-template-columns: 110px 1fr 52px; align-items: center; gap: 0.5rem }
+.citizen-row > select, .citizen-row-wide { grid-column: 2 / -1; min-width: 0; width: 100% }
+.citizen-row > input[type=checkbox] { justify-self: start; grid-column: 2 }
+.citizen-layer-btns { display: flex; gap: 0.35rem }
+.citizen-layer-btns > .btn { flex: 1 1 0; padding-left: 0.2rem; padding-right: 0.2rem }
 .citizen-part-row label { cursor: pointer }
 .citizen-part-active { border-color: var(--color-additional-04, #ee5da2) }
 .citizen-disabled > :not(.citizen-selected) { opacity: 0.4; pointer-events: none }
