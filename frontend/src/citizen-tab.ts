@@ -311,29 +311,70 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     }
     return null
   }
+  // Multitouch: one finger drags (as before); two fingers pinch to scale and
+  // twist to rotate the selected part, mirroring wheel / Shift+wheel.
+  const pointers = new Map<number, { x: number; y: number }>()
   let drag: { dx: number; dy: number } | null = null
+  let pinch: { dist: number; angle: number; w: number; rot: number } | null = null
+  const pinchStats = (): { dist: number; angle: number } | null => {
+    const [a, b] = [...pointers.values()]
+    if (!a || !b) return null
+    const dx = b.x - a.x, dy = b.y - a.y
+    return { dist: Math.hypot(dx, dy), angle: (Math.atan2(dy, dx) * 180) / Math.PI }
+  }
   canvas.addEventListener('pointerdown', e => {
     if (previewing) return
     const pt = toCanvas(e)
-    saved.active = hit(pt)
-    syncUI()
-    void repaint()
+    if (pointers.size === 0) {
+      saved.active = hit(pt)
+      syncUI()
+      void repaint()
+    }
+    pointers.set(e.pointerId, pt)
     const p = active()
-    if (!p) return
-    drag = { dx: pt.x - p.x * SIZE, dy: pt.y - p.y * SIZE }
+    if (!p) { pointers.delete(e.pointerId); return }
     canvas.setPointerCapture(e.pointerId)
     canvas.focus()
+    if (pointers.size === 1) {
+      drag = { dx: pt.x - p.x * SIZE, dy: pt.y - p.y * SIZE }
+      pinch = null
+    } else if (pointers.size === 2) {
+      drag = null
+      const stats = pinchStats()
+      pinch = stats ? { dist: stats.dist, angle: stats.angle, w: p.w, rot: p.rot } : null
+    }
   })
   canvas.addEventListener('pointermove', e => {
-    const p = active()
-    if (!drag || !p) return
+    if (!pointers.has(e.pointerId)) return
     const pt = toCanvas(e)
-    p.x = Math.min(1, Math.max(0, (pt.x - drag.dx) / SIZE))
-    p.y = Math.min(1, Math.max(0, (pt.y - drag.dy) / SIZE))
-    syncUI()
-    void repaint()
+    pointers.set(e.pointerId, pt)
+    const p = active()
+    if (!p) return
+    if (pinch && pointers.size >= 2) {
+      const stats = pinchStats()
+      if (stats && stats.dist > 0 && pinch.dist > 0) {
+        p.w = Math.min(1, Math.max(0.02, pinch.w * (stats.dist / pinch.dist)))
+        p.rot = ((pinch.rot + (stats.angle - pinch.angle) + 540) % 360) - 180
+      }
+      syncUI()
+      void repaint()
+    } else if (drag) {
+      p.x = Math.min(1, Math.max(0, (pt.x - drag.dx) / SIZE))
+      p.y = Math.min(1, Math.max(0, (pt.y - drag.dy) / SIZE))
+      syncUI()
+      void repaint()
+    }
   })
-  const endDrag = (): void => { if (drag) { drag = null; persist() } }
+  const endDrag = (e: PointerEvent): void => {
+    pointers.delete(e.pointerId)
+    if (pinch) { pinch = null; persist() }
+    else if (drag) { drag = null; persist() }
+    if (pointers.size === 1) {
+      const p = active()
+      const remaining = [...pointers.values()][0]
+      if (p && remaining) drag = { dx: remaining.x - p.x * SIZE, dy: remaining.y - p.y * SIZE }
+    }
+  }
   canvas.addEventListener('pointerup', endDrag)
   canvas.addEventListener('pointercancel', endDrag)
   canvas.addEventListener('wheel', e => {
@@ -437,7 +478,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       el('div', { class: 'preview-col' },
         el('div', { class: 'preview-wrap' }, canvas),
         bgRow,
-        el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · arrow keys nudge · Delete removes it.'),
+        el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · pinch to scale · twist two fingers to rotate · arrow keys nudge · Delete removes it.'),
       ),
       el('div', { class: 'controls-col controls-col-single' },
         section('Parts', partsBox, el('div', { class: 'btn-row' }, randomBtn, clearBtn)),
