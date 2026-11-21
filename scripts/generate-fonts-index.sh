@@ -65,26 +65,24 @@ body="${body%,}"
 echo "Wrote $count font entries to $INDEX_FILE"
 
 # ── 40c3 Citizen parts ───────────────────────────────────────────────────────
-# Same idea for the face editor: list the part SVGs in
-# frontend/public/assets/Citizens/<Category>/ into assets/Citizens/index.json,
-# so adding or deleting an SVG needs no code change.
-CITIZENS_DIR="$SCRIPT_DIR/../frontend/public/assets/Citizens"
+# Same idea for the face editor: every sub-folder of
+# frontend/public/assets/Citizen_Creator_Assets/ is a part category; its SVGs
+# are listed into index.json there, so adding or deleting a part (or a whole
+# category folder) needs no code change.
+CITIZENS_DIR="$SCRIPT_DIR/../frontend/public/assets/Citizen_Creator_Assets"
 if [[ -d "$CITIZENS_DIR" ]]; then
-  cats=(Bodies Heads Hair Eyes Noses Mouths Deco)
   out='{"parts":{'
   first=1
-  for cat in "${cats[@]}"; do
+  while IFS= read -r cat; do
     files=""
-    if [[ -d "$CITIZENS_DIR/$cat" ]]; then
-      while IFS= read -r f; do
-        [[ -n "$files" ]] && files+=','
-        files+="\"$(json_escape "$f")\""
-      done < <(find "$CITIZENS_DIR/$cat" -maxdepth 1 -type f -iname '*.svg' -printf '%f\n' | sort -V)
-    fi
+    while IFS= read -r f; do
+      [[ -n "$files" ]] && files+=','
+      files+="\"$(json_escape "$f")\""
+    done < <(find "$CITIZENS_DIR/$cat" -maxdepth 1 -type f -iname '*.svg' -printf '%f\n' | sort -V)
     [[ $first -eq 0 ]] && out+=','
     first=0
-    out+="\"$cat\":[$files]"
-  done
+    out+="\"$(json_escape "$cat")\":[$files]"
+  done < <(find "$CITIZENS_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
   out+='}}'
   printf '%s\n' "$out" > "$CITIZENS_DIR/index.json"
   echo "Wrote part index to $CITIZENS_DIR/index.json"

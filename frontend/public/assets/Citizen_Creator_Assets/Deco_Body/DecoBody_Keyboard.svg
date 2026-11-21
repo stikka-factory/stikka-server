@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Ebene_2" data-name="Ebene 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1635.97 597.31">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #031202;
+      }
+
+      .cls-2 {
+        fill: #75b54b;
+      }
+    </style>
+  </defs>
+  <g id="Content">
+    <g>
+      <rect class="cls-1" x="0" y="97.36" width="1635.97" height="499.95"/>
+      <rect class="cls-2" x="220.93" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="344.51" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="468.09" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="591.66" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="715.24" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="838.82" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="962.4" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1085.97" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1209.55" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1333.13" y="173.93" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="248.75" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="372.33" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="495.9" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="619.48" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="743.06" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="866.64" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="990.21" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1113.79" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1237.37" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="1360.94" y="308.44" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="495.9" y="442.96" width="685.83" height="77.78"/>
+      <path class="cls-2" d="M1484.59,251.71c-13.55,0-14.34,0-27.89,0q0-38.89,0-77.78c45.32,0,77.88,0,123.2,0q0,106.15,0,212.3-47.94,0-95.88,0Q1484.3,318.97,1484.59,251.71Z"/>
+      <rect class="cls-2" x="56.06" y="173.93" width="109.24" height="77.78"/>
+      <rect class="cls-2" x="56.06" y="308.44" width="139.6" height="77.78"/>
+      <rect class="cls-2" x="56.06" y="442.96" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="160.9" y="442.96" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="266.44" y="442.17" width="67.94" height="77.78"/>
+      <rect class="cls-2" x="372.33" y="442.96" width="67.94" height="77.78"/>
+      <polygon class="cls-1" points="830.3 120.47 805.67 120.47 805.67 0 1358.47 0 1358.47 24.63 830.3 24.64 830.3 120.47"/>
+      <rect class="cls-2" x="1237.37" y="442.96" width="342.91" height="77.78"/>
+    </g>
+  </g>
+</svg>

@@ -1,13 +1,13 @@
 // 40c3 Citizen tab: build a face by hand from the part SVGs in
-// public/assets/Citizens/<Category>/. Each category takes zero or one part,
+// public/assets/Citizen_Creator_Assets/<Category>/. Each category takes zero or one part,
 // and every part can be moved, scaled, rotated and flipped on a canvas. The
 // result goes to the Label tab ("Send to Label") for dithering, text and printing.
 
 import { floydSteinbergDither } from './editor'
 import { el, btn, slider, resetSlider, toggle, section } from './dom-helpers'
 
-const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizens/`
-const BG_DEFAULT_PCT = 22 // ≈ the luminance of the old #2D3F2A
+const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizen_Creator_Assets/`
+const BG_DEFAULT_PCT = 8 // near-black: the parts are drawn for a dark background
 // Background gray at `pct` percent: 0 = #000000, 100 = #ffffff.
 const bgColor = (pct: number): string => {
   const v = Math.round((Math.min(100, Math.max(0, pct)) * 255) / 100)
@@ -16,32 +16,55 @@ const bgColor = (pct: number): string => {
 const SIZE = 1000 // square working canvas
 const STORE_KEY = 'citizen40c3-v1'
 
-// Draw order, back to front. `def` = default placement relative to a head-sized box.
+// Categories are the sub-folders listed in index.json. The ones below get a
+// draw position and a default placement; unknown folders are appended on top,
+// centred. Offsets are in SVG units from the centre of a nominal head, and
+// every part keeps its natural size (the assets share one scale).
 interface Category {
   key: string
   label: string
-  def: { w?: number; h?: number; anchor: 'top' | 'center' | 'bottom'; cy: number }
+  def: { anchor: 'top' | 'center' | 'bottom'; cy: number }
+  noneChance: number // how often Random leaves this category empty
 }
-const CATS: Category[] = [
-  { key: 'Bodies', label: 'Body',  def: { w: 1.15, anchor: 'top',    cy: 0.42 } },
-  { key: 'Heads',  label: 'Head',  def: { w: 1.0,  anchor: 'center', cy: 0 } },
-  { key: 'Hair',   label: 'Hair',  def: { w: 1.0,  anchor: 'bottom', cy: -0.18 } },
-  { key: 'Eyes',   label: 'Eyes',  def: { w: 0.62, anchor: 'center', cy: -0.05 } },
-  { key: 'Noses',  label: 'Nose',  def: { h: 0.26, anchor: 'center', cy: 0.12 } },
-  { key: 'Mouths', label: 'Mouth', def: { w: 0.42, anchor: 'center', cy: 0.28 } },
-  { key: 'Deco',   label: 'Deco',  def: { w: 0.6,  anchor: 'bottom', cy: -0.36 } },
-]
+const KNOWN: Record<string, { def: Category['def']; noneChance: number }> = {
+  Body:      { def: { anchor: 'top',    cy: 380 },  noneChance: 0 },
+  Deco_Body: { def: { anchor: 'center', cy: 620 },  noneChance: 0.6 },
+  Hair:      { def: { anchor: 'center', cy: -80 },  noneChance: 0.3 },
+  Head:      { def: { anchor: 'center', cy: 0 },    noneChance: 0 },
+  Eyes:      { def: { anchor: 'center', cy: -60 },  noneChance: 0 },
+  Nose:      { def: { anchor: 'center', cy: 80 },   noneChance: 0.15 },
+  Mouth:     { def: { anchor: 'center', cy: 230 },  noneChance: 0 },
+  Deco_Head: { def: { anchor: 'center', cy: -60 },  noneChance: 0.5 },
+  Hat:       { def: { anchor: 'bottom', cy: -300 }, noneChance: 0.6 },
+}
+const KNOWN_ORDER = Object.keys(KNOWN)
+const UNIT = (SIZE * 0.4) / 900 // canvas px per SVG unit (a head is ~900 units wide)
+
+// Filled from index.json once it has loaded.
+const CATS: Category[] = []
+function buildCategories(index: Record<string, string[]>): void {
+  const keys = Object.keys(index).filter(k => index[k].length > 0)
+  keys.sort((a, b) => {
+    const ia = KNOWN_ORDER.indexOf(a), ib = KNOWN_ORDER.indexOf(b)
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b)
+  })
+  CATS.length = 0
+  for (const key of keys) {
+    const k = KNOWN[key]
+    CATS.push({ key, label: key.replace(/_/g, ' '), def: k?.def ?? { anchor: 'center', cy: 0 }, noneChance: k?.noneChance ?? 0.5 })
+  }
+}
 
 // x, y: centre as a fraction of the canvas; w: width as a fraction of the canvas;
 // ar: the SVG's height/width.
 interface Placed { file: string; x: number; y: number; w: number; ar: number; rot: number; flip: boolean }
 interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number }
 
-const imgCache = new Map<string, Promise<{ img: HTMLImageElement; ar: number }>>()
+const imgCache = new Map<string, Promise<{ img: HTMLImageElement; ar: number; vw: number }>>()
 
 // Each SVG is loaded on its own (blob URL) so the identical `.cls-N` style
 // blocks in different files can't collide.
-function loadPart(cat: string, file: string): Promise<{ img: HTMLImageElement; ar: number }> {
+function loadPart(cat: string, file: string): Promise<{ img: HTMLImageElement; ar: number; vw: number }> {
   const url = `${ASSET_BASE}${cat}/${file}`
   let p = imgCache.get(url)
   if (!p) {
@@ -52,7 +75,7 @@ function loadPart(cat: string, file: string): Promise<{ img: HTMLImageElement; a
       const img = new Image()
       img.src = URL.createObjectURL(new Blob([txt], { type: 'image/svg+xml' }))
       await img.decode()
-      return { img, ar: +m[2] / +m[1] }
+      return { img, ar: +m[2] / +m[1], vw: +m[1] }
     })()
     imgCache.set(url, p)
   }
@@ -69,7 +92,9 @@ async function loadIndex(): Promise<Record<string, string[]>> {
   }
 }
 
-const partLabel = (file: string): string => file.replace(/\.svg$/i, '')
+// "Body_Cape.svg" -> "Cape", "DecoBody_Agent_DECKT.svg" -> "Agent DECKT", "Eyes3.svg" -> "Eyes 3"
+const partLabel = (file: string): string =>
+  file.replace(/\.svg$/i, '').replace(/^[A-Za-z]+_/, '').replace(/_/g, ' ').replace(/([A-Za-z])(\d+)$/, '$1 $2')
 
 // Paints the face (background + parts, back to front) onto a SIZE x SIZE canvas.
 async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: string | null): Promise<void> {
@@ -103,8 +128,7 @@ async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: s
 
 // `onSendToLabel` receives the finished face as a PNG data URL.
 export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLElement {
-  const saved: Saved = { parts: {}, order: CATS.map(c => c.key), active: null }
-  for (const c of CATS) saved.parts[c.key] = null
+  const saved: Saved = { parts: {}, order: [], active: null }
   let index: Record<string, string[]> = {}
 
   // ── Canvas ──
@@ -149,15 +173,12 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
 
   // Fresh part: head-sized reference box centred on the canvas.
   async function place(cat: Category, file: string): Promise<void> {
-    const { ar } = await loadPart(cat.key, file)
+    const { ar, vw } = await loadPart(cat.key, file)
     const prev = saved.parts[cat.key]
-    const d = cat.def
-    const HW = SIZE * 0.4
-    const HH = HW * 0.78
-    const w = d.w ? HW * d.w : (HH * (d.h ?? 0.3)) / ar
+    const w = vw * UNIT // natural size: the assets share one scale
     const h = w * ar
-    const y0 = SIZE / 2 + d.cy * HH
-    const top = d.anchor === 'top' ? y0 : d.anchor === 'bottom' ? y0 - h : y0 - h / 2
+    const y0 = SIZE * 0.42 + cat.def.cy * UNIT // head sits a bit high so the body fits
+    const top = cat.def.anchor === 'top' ? y0 : cat.def.anchor === 'bottom' ? y0 - h : y0 - h / 2
     // Swapping a part keeps the position, size and rotation you set.
     saved.parts[cat.key] = prev
       ? { ...prev, file, ar }
@@ -344,6 +365,24 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     syncUI(); persist(); void repaint()
   })
 
+  // Random face: every category gets a random part (or none, per its noneChance),
+  // placed at its default spot. The draw order and background are left alone.
+  const randomBtn = btn('Random', 'btn btn-primary', async () => {
+    randomBtn.disabled = true
+    try {
+      for (const c of CATS) {
+        const files = index[c.key] ?? []
+        saved.parts[c.key] = null
+        if (!files.length || Math.random() < c.noneChance) continue
+        await place(c, files[Math.floor(Math.random() * files.length)])
+      }
+      saved.active = null
+      syncUI(); persist(); void repaint()
+    } finally {
+      randomBtn.disabled = false
+    }
+  })
+
   const bgRow = slider('Background', 0, 100, 1, saved.gray ?? BG_DEFAULT_PCT, v => {
     saved.gray = v
     persist()
@@ -360,6 +399,9 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   // Parts come from the generated index.json, so the lists fill in async.
   void loadIndex().then(idx => {
     index = idx
+    buildCategories(idx)
+    saved.order = CATS.map(c => c.key)
+    for (const c of CATS) saved.parts[c.key] = null
     buildPickers()
     restore()
     resetSlider(bgRow, saved.gray ?? BG_DEFAULT_PCT)
@@ -379,7 +421,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
         el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · arrow keys nudge · Delete removes it.'),
       ),
       el('div', { class: 'controls-col controls-col-single' },
-        section('Parts', partsBox, clearBtn),
+        section('Parts', partsBox, el('div', { class: 'btn-row' }, randomBtn, clearBtn)),
         section('Selected part', controlsBox),
       ),
     ),

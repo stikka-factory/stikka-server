@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Ebene_2" data-name="Ebene 2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 876.12 228.53">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #dfeed5;
+      }
+    </style>
+  </defs>
+  <g id="Content">
+    <g>
+      <rect class="cls-1" x="681.06" y="33.47" width="161.59" height="161.59" transform="translate(303.94 -505.24) rotate(45)"/>
+      <rect class="cls-1" x="33.47" y="33.47" width="161.59" height="161.59" transform="translate(114.26 -47.33) rotate(45)"/>
+    </g>
+  </g>
+</svg>
