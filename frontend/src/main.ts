@@ -5,6 +5,7 @@ import { fetchAppInfo, fetchPrinters, fetchFonts, initTransport } from './api'
 import { initApp } from './ui'
 import type { SiteSettings } from './settings-tab'
 import { loadStaticModeConfig, loadCustomFonts } from './static-config'
+import { setThemeOverrides, applyThemeColors, isTheme, DEFAULT_THEME } from './theme-colors'
 
 async function main(): Promise<void> {
   const appEl = document.getElementById('app')
@@ -42,6 +43,7 @@ async function main(): Promise<void> {
     cableLabelEnabled = info.cableLabelEnabled
     textOverlayEnabled = info.textOverlayEnabled
     site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null, title: info.name, subtitle: info.subtitle, zplExampleDefault: info.zplExampleDefault, cableLabelTemplateDefault: info.cableLabelZPLTemplateDefault }
+    setThemeOverrides(info.themeColors)
     if (info.zplExample) state.rawZPL = info.zplExample
     if (info.cableLabelZPLTemplate) state.cableLabelZPLTemplate = info.cableLabelZPLTemplate
     state.printers = printers
@@ -53,6 +55,7 @@ async function main(): Promise<void> {
   }
 
   document.title = appName
+  applyThemeColors(isTheme(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : DEFAULT_THEME)
   await initApp(
     appEl,
     state,

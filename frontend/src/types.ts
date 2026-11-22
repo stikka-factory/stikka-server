@@ -18,6 +18,8 @@ export interface AppInfo {
   hiddenTabs?: string[]
   hiddenThemes?: string[]
   defaultTheme?: string | null
+  // Per-theme colour choices (see theme-colors.ts).
+  themeColors?: Record<string, Record<string, string>>
 }
 
 // What stikka-server serves as /config.json.

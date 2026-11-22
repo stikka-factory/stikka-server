@@ -25,12 +25,12 @@ html, body {
   font-family: var(--font-display);
   font-size: clamp(2rem, 9vw, 2.8rem);
   font-weight: 400; /* Jersey 10 has only a 400 face; 700 would be faux-bold */
-  color: var(--accent);
+  color: var(--title-color, var(--accent));
   letter-spacing: 0.08em;
   line-height: 1;
 }
 .header-subtitle {
-  color: var(--border);
+  color: var(--subtitle-color, var(--border));
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -38,19 +38,19 @@ html, body {
 
 /* ── GitHub ribbon ──────────────────────────────────────────────────────────── */
 .github-ribbon a {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--ribbon-bg, var(--accent));
+  color: var(--ribbon-fg, var(--on-accent));
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
   font-size: large;
 }
-.github-ribbon a:hover { background: var(--primary) }
+.github-ribbon a:hover { opacity: 0.85 }
 
 /* ── Tab system ──────────────────────────────────────────────────────────────────────────── */
 .tab-bar { background: var(--bg-elements); border-bottom: var(--border-width) var(--border-style) var(--border) }
 .tab-btn {
   background: none;
   border-right: 2px solid var(--border);
-  color: var(--text);
+  color: var(--tab-inactive-fg, var(--text));
   /* Title font: Jersey 10 is small and has only a regular weight, so it gets
      a bigger size and no bold (which would be faked). */
   font-family: var(--font-display);
@@ -61,7 +61,7 @@ html, body {
   transition: background .1s, color .1s;
 }
 .tab-btn:hover { background: var(--bg-hover) }
-.tab-btn.active { background: var(--accent); color: var(--on-accent) }
+.tab-btn.active { background: var(--tab-active-bg, var(--accent)); color: var(--tab-active-fg, var(--on-accent)) }
 .tab-btn-right-group { border-right: none; border-left: 2px solid var(--border) }
 
 .theme-select-row { border-left: 2px solid var(--border) }
@@ -132,8 +132,8 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 .section-title {
   font-family: var(--font-display);
   font-weight: 400;
-  color: var(--on-accent);
-  background: var(--primary);
+  color: var(--section-fg, var(--on-accent));
+  background: var(--section-bg, var(--primary));
   letter-spacing: 0.05em;
   font-size: 1.15rem;
 }
@@ -150,8 +150,8 @@ details > * + * { border-top: var(--border-width-thin) var(--border-style) var(-
 }
 .btn:disabled { opacity: 0.45 }
 .btn:not(:disabled):hover { opacity: 0.8 }
-.btn-primary   { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
-.btn-secondary { background: var(--primary); border-color: var(--primary); color: var(--on-accent) }
+.btn-primary   { background: var(--btn-primary-bg, var(--accent));  border-color: var(--btn-primary-bg, var(--accent));  color: var(--btn-primary-fg, var(--on-accent)) }
+.btn-secondary { background: var(--btn-secondary-bg, var(--primary)); border-color: var(--btn-secondary-bg, var(--primary)); color: var(--btn-secondary-fg, var(--on-accent)) }
 .btn-brand     { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
 .btn-outline   { background: transparent; border-color: var(--border); color: var(--border) }
 .btn-danger    { background: var(--accent);  border-color: var(--accent);  color: var(--on-accent) }
@@ -174,31 +174,31 @@ input[type=range] {
 }
 input[type=range]::-webkit-slider-runnable-track {
   height: var(--track-h);
-  background: var(--border-subtle);
+  background: var(--slider-bg, var(--border-subtle));
   border: 0;
   border-radius: 0;
 }
 input[type=range]::-moz-range-track {
   height: var(--track-h);
-  background: var(--border-subtle);
+  background: var(--slider-bg, var(--border-subtle));
   border: 0;
   border-radius: 0;
 }
-input[type=range]::-moz-range-progress { height: var(--track-h); background: var(--accent); border-radius: 0 }
+input[type=range]::-moz-range-progress { height: var(--track-h); background: var(--slider-fg, var(--accent)); border-radius: 0 }
 input[type=range]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: var(--thumb-w);
   height: var(--thumb-h);
   margin-top: calc((var(--track-h) - var(--thumb-h)) / 2);
-  background: var(--accent);
+  background: var(--slider-fg, var(--accent));
   border: 0;
   border-radius: 0;
 }
 input[type=range]::-moz-range-thumb {
   width: var(--thumb-w);
   height: var(--thumb-h);
-  background: var(--accent);
+  background: var(--slider-fg, var(--accent));
   border: 0;
   border-radius: 0;
 }
@@ -309,8 +309,8 @@ dialog::backdrop { background: rgba(0,0,0,.55) }
 }
 
 /* ── Tab content panels ───────────────────────────────────────────────────────────────────── */
-.tab-content h3 { color: var(--accent); border-left: 4px solid var(--accent); letter-spacing: 0.1em }
-.tab-content h4 { color: var(--border); font-size: 0.8rem; letter-spacing: 0.1em }
+.tab-content h3 { color: var(--subsection-color, var(--accent)); border-left: 4px solid var(--subsection-color, var(--accent)); letter-spacing: 0.1em }
+.tab-content h4 { color: var(--subsection-color, var(--border)); font-size: 0.8rem; letter-spacing: 0.1em }
 .tab-content p, .tab-content li { color: var(--dim); line-height: 1.7; text-transform: none; letter-spacing: normal }
 
 /* ── About tab ──────────────────────────────────────────────────────────────────────────── */

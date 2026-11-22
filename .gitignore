@@ -96,3 +96,5 @@ frontend/public/assets/Patterns/Pattern0.svg
 frontend/public/assets/Patterns/Pattern1.svg
 frontend/public/assets/Patterns/Pattern2.svg
 frontend/public/assets/Patterns/Pattern3.svg
+.preview/
+frontend/dist-preview/

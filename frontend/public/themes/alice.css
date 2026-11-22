@@ -1,7 +1,5 @@
-/* Night Lavender: dark theme, near-black background with a coloured foreground.
-   Colors from the Styleguide palette. Everything except the two base colors
-   is derived from --theme-bg/--theme-fg with color-mix(). Self-contained:
-   font URLs are relative to this file. */
+/* alice: first-paint colours only; the full per-element colours are applied from
+   Settings > themes (theme-colors.ts). Font URLs are relative to this file. */
 @font-face {
   font-family: 'jersey10';
   src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
@@ -14,10 +12,10 @@
 @font-face { font-family: 'Hack'; font-weight: bold; font-style: italic; src: url('../fonts/Hack-BoldItalic.ttf') format('truetype'); }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --theme-bg: #091103;
-  --theme-fg: #979bd5;
+  --theme-bg: #DFEED5;
+  --theme-fg: #031202;
 
   /* Brand fills carry --on-accent text (tab, buttons, section titles) */
   --accent:    var(--theme-fg);

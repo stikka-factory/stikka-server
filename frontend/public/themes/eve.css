@@ -1,7 +1,5 @@
-/* Night Ice: dark theme, near-black background with a coloured foreground.
-   Colors from the Styleguide palette. Everything except the two base colors
-   is derived from --theme-bg/--theme-fg with color-mix(). Self-contained:
-   font URLs are relative to this file. */
+/* eve: first-paint colours only; the full per-element colours are applied from
+   Settings > themes (theme-colors.ts). Font URLs are relative to this file. */
 @font-face {
   font-family: 'jersey10';
   src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
@@ -16,8 +14,8 @@
 :root {
   color-scheme: dark;
 
-  --theme-bg: #091103;
-  --theme-fg: #40bd94;
+  --theme-bg: #031202;
+  --theme-fg: #EB5D9D;
 
   /* Brand fills carry --on-accent text (tab, buttons, section titles) */
   --accent:    var(--theme-fg);

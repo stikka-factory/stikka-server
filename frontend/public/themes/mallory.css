@@ -1,7 +1,5 @@
-/* Pink: pink background, pale green foreground.
-   Colors sampled from Styleguide.pdf (pp. 5-7). Everything except the two
-   base colors is derived from --bg/--fg with color-mix(), so a variant is
-   just a different pair. Self-contained: font URLs are relative to this file. */
+/* mallory: first-paint colours only; the full per-element colours are applied from
+   Settings > themes (theme-colors.ts). Font URLs are relative to this file. */
 @font-face {
   font-family: 'jersey10';
   src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
@@ -14,10 +12,10 @@
 @font-face { font-family: 'Hack'; font-weight: bold; font-style: italic; src: url('../fonts/Hack-BoldItalic.ttf') format('truetype'); }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  --theme-bg: #f14597;
-  --theme-fg: #e0f3cc;
+  --theme-bg: #031202;
+  --theme-fg: #75B54B;
 
   /* Brand fills carry --on-accent text (tab, buttons, section titles) */
   --accent:    var(--theme-fg);

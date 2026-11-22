@@ -2,7 +2,8 @@
 // pick which tabs and themes visitors see, delete printers that are no
 // longer in use, and reset the print statistics.
 
-import { THEMES } from './static-config'
+import { THEMES, THEME_NAMES, getThemeOverrides, setThemeOverrides, applyThemeColors, type Theme } from './theme-colors'
+import { buildThemeEditor } from './theme-settings'
 import {
   adminLogin,
   adminLogout,
@@ -93,11 +94,11 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       if (!defaultTheme || !shownThemes.has(defaultTheme)) defaultTheme = options[0] ?? null
       defaultHolder.replaceChildren(
         options.length > 0
-          ? select('Default theme', [...options], (defaultTheme ?? options[0]) as (typeof THEMES)[number], v => { defaultTheme = v })
+          ? select('Default theme', [...options], (defaultTheme ?? options[0]) as Theme, v => { defaultTheme = v })
           : el('p', { class: 'status-err' }, 'Show at least one theme.'),
       )
     }
-    const themeToggles = THEMES.map(t => toggle(t, shownThemes.has(t), v => {
+    const themeToggles = THEMES.map(t => toggle(THEME_NAMES[t], shownThemes.has(t), v => {
       v ? shownThemes.add(t) : shownThemes.delete(t)
       renderDefault()
     }))
@@ -181,6 +182,21 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       ),
     )
 
+    // ── Theme colours (one sub-tab per theme) ──
+    const themeViews = THEMES.map(t => ({
+      name: THEME_NAMES[t],
+      view: buildThemeEditor(t, getThemeOverrides()[t], {
+        save: async changes => {
+          const all = { ...getThemeOverrides() }
+          if (Object.keys(changes).length > 0) all[t] = changes
+          else delete all[t]
+          await saveServerSettings({ hidden_tabs: current.hiddenTabs, hidden_themes: current.hiddenThemes, default_theme: current.defaultTheme, theme_colors: all })
+          setThemeOverrides(all)
+          if (document.documentElement.dataset.theme === t) applyThemeColors(t)
+        },
+      }, status()),
+    }))
+
     // ── Stats ──
     const statsMsg = status()
     const resetBtn = btn('Reset statistics', 'btn btn-danger', async () => {
@@ -255,6 +271,7 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       { name: 'Site', view: siteView },
       { name: 'Printers', view: management.el },
       { name: 'Templates', view: templatesView },
+      ...themeViews,
     ]
     const subBtns = views.map(({ name }, i) => btn(name, 'tab-btn' + (i === 0 ? ' active' : ''), () => selectView(i)))
     const body = el('div')

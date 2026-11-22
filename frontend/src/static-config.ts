@@ -1,27 +1,10 @@
 import type { FontInfo, StaticModeConfig } from './types'
+import { THEMES, isTheme, applyThemeColors, type Theme } from './theme-colors'
 
 const CUSTOM_FONTS_KEY = 'stikka_custom_fonts'
 const THEME_KEY = 'stikka_theme'
 
-// Keep in sync with public/themes/*.css and the list in index.html's bootstrap script.
-export const THEMES = [
-  'pink',
-  'green',
-  'ice',
-  'autumn',
-  'yellow',
-  'lavender',
-  'night-pink',
-  'night-green',
-  'night-ice',
-  'night-yellow',
-  'night-lavender',
-] as const
-export type Theme = (typeof THEMES)[number]
-
-export function isTheme(v: unknown): v is Theme {
-  return (THEMES as readonly unknown[]).includes(v)
-}
+export { THEMES, isTheme, type Theme }
 
 function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
   return {
@@ -36,6 +19,7 @@ function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
       hiddenTabs: raw.app?.hiddenTabs ?? [],
       hiddenThemes: raw.app?.hiddenThemes ?? [],
       defaultTheme: raw.app?.defaultTheme ?? null,
+      themeColors: raw.app?.themeColors ?? {},
     },
     server: {
       url: raw.server?.url ?? '',
@@ -111,4 +95,5 @@ export function applyTheme(theme: Theme): void {
     document.head.appendChild(link)
   }
   link.href = `${import.meta.env.BASE_URL}themes/${theme}.css`
+  applyThemeColors(theme)
 }

@@ -1,7 +1,5 @@
-/* Lavender: periwinkle background, pale green foreground.
-   Colors sampled from Styleguide.pdf (pp. 5-7). Everything except the two
-   base colors is derived from --bg/--fg with color-mix(), so a variant is
-   just a different pair. Self-contained: font URLs are relative to this file. */
+/* bob: first-paint colours only; the full per-element colours are applied from
+   Settings > themes (theme-colors.ts). Font URLs are relative to this file. */
 @font-face {
   font-family: 'jersey10';
   src: url('../fonts/jersey-10-latin-400-normal.woff2') format('woff2'),
@@ -16,8 +14,8 @@
 :root {
   color-scheme: light;
 
-  --theme-bg: #979bd5;
-  --theme-fg: #e0f3cc;
+  --theme-bg: #DFEED5;
+  --theme-fg: #031202;
 
   /* Brand fills carry --on-accent text (tab, buttons, section titles) */
   --accent:    var(--theme-fg);

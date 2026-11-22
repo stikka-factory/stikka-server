@@ -51,6 +51,8 @@ const SettingsBody = z
     // ZPL templates. Omitted = leave as is, null (or empty) = back to the default.
     zpl_example: z.string().max(4000).nullable().optional(),
     cable_label_zpl_template: z.string().max(4000).nullable().optional(),
+    // Colour choices per theme and slot (palette colour ids). Omitted = leave as is.
+    theme_colors: z.record(Slug, z.record(Slug, Slug).refine(r => Object.keys(r).length <= 60)).refine(r => Object.keys(r).length <= 50).optional(),
   })
   .refine(b => !b.hidden_tabs.some(t => t === 'label' || t === 'settings'), { message: 'label and settings tabs cannot be hidden' })
   .refine(b => b.default_theme === null || !b.hidden_themes.includes(b.default_theme), { message: 'default theme cannot be hidden' })
@@ -63,6 +65,7 @@ interface SettingsRow {
   subtitle: string | null
   zpl_example: string | null
   cable_label_zpl_template: string | null
+  theme_colors: Record<string, Record<string, string>>
 }
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2'])
@@ -99,8 +102,8 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/api/health', async () => ({ ok: true }))
 
   const loadSettings = async (): Promise<SettingsRow> => {
-    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle, zpl_example, cable_label_zpl_template from app_settings where id = 1')
-    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null, zpl_example: null, cable_label_zpl_template: null }
+    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle, zpl_example, cable_label_zpl_template, theme_colors from app_settings where id = 1')
+    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null, zpl_example: null, cable_label_zpl_template: null, theme_colors: {} }
   }
 
   // The web app reads its settings from /config.json. Served from env here
@@ -120,6 +123,7 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
       hiddenTabs: settings.hidden_tabs,
       hiddenThemes: settings.hidden_themes,
       defaultTheme: settings.default_theme,
+      themeColors: settings.theme_colors,
     }
     return reply.header('cache-control', 'no-store').send({ mode: 'server', app: appSettings })
   })
@@ -147,12 +151,13 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
     // An empty template means "default" too.
     const template = (v: string | null | undefined, prev: string | null): string | null => (v === undefined ? prev : v?.trim() ? v : null)
     await db.query(
-      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, zpl_example = $6, cable_label_zpl_template = $7, updated_at = now() where id = 1',
+      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, zpl_example = $6, cable_label_zpl_template = $7, theme_colors = $8, updated_at = now() where id = 1',
       [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme,
         keep(body.data.title, old.title),
         keep(body.data.subtitle, old.subtitle),
         template(body.data.zpl_example, old.zpl_example),
-        template(body.data.cable_label_zpl_template, old.cable_label_zpl_template)],
+        template(body.data.cable_label_zpl_template, old.cable_label_zpl_template),
+        JSON.stringify(keep(body.data.theme_colors, old.theme_colors))],
     )
     return loadSettings()
   })

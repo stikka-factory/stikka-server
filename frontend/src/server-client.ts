@@ -341,6 +341,7 @@ export interface ServerSettings {
   hidden_tabs: string[]
   hidden_themes: string[]
   default_theme: string | null
+  theme_colors?: Record<string, Record<string, string>>
   title?: string
   subtitle?: string
   // null = back to the default

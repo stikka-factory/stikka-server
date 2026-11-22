@@ -588,6 +588,18 @@ describe('admin settings', () => {
     expect((await api(server, 'GET', '/config.json')).json.app.name).not.toBe('Party Labels')
   })
 
+  it('stores per-theme colours, keeps them when omitted, and validates the shape', async () => {
+    const base = { hidden_tabs: [], hidden_themes: [], default_theme: null }
+    const colors = { mallory: { title: 'additional-04' } }
+    expect((await api(server, 'PUT', '/api/settings', { ...base, theme_colors: colors }, ADMIN)).status).toBe(200)
+    expect((await api(server, 'GET', '/config.json')).json.app.themeColors).toEqual(colors)
+    await api(server, 'PUT', '/api/settings', base, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.themeColors).toEqual(colors)
+    expect((await api(server, 'PUT', '/api/settings', { ...base, theme_colors: { 'Bad Name': {} } }, ADMIN)).status).toBe(400)
+    await api(server, 'PUT', '/api/settings', { ...base, theme_colors: {} }, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.themeColors).toEqual({})
+  })
+
   it('lets the admin set the ZPL templates, and falls back when cleared', async () => {
     const base = { hidden_tabs: [], hidden_themes: [], default_theme: null }
     const zpl = '^XA^FD$input1$^FS^XZ'

@@ -9,6 +9,7 @@
 import type { AppState, PrinterInfo } from './types'
 import { renderLabel, loadAllFonts } from './editor'
 import { saveTheme, applyTheme, getStoredTheme, isTheme, THEMES, type Theme } from './static-config'
+import { DEFAULT_THEME } from './theme-colors'
 import * as api from './api'
 import { state, setAppState } from './app-state'
 import { setPreviewCanvas, schedulePreview } from './preview'
@@ -296,8 +297,8 @@ export async function initApp(
   const allowedThemes = THEMES.filter(t => !site.hiddenThemes.includes(t))
   const fallbackTheme: Theme = isTheme(site.defaultTheme) && allowedThemes.includes(site.defaultTheme)
     ? site.defaultTheme
-    : allowedThemes[0] ?? 'pink'
-  let currentTheme: Theme = isTheme(themeAttr) ? themeAttr : 'pink'
+    : allowedThemes[0] ?? DEFAULT_THEME
+  let currentTheme: Theme = isTheme(themeAttr) ? themeAttr : DEFAULT_THEME
   if (getStoredTheme() === null || !allowedThemes.includes(currentTheme)) {
     currentTheme = fallbackTheme
     applyTheme(currentTheme)
