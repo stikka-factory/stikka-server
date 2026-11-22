@@ -40,6 +40,7 @@ const StatsBody = z.object({ kind: z.string(), node_id: z.string().max(64).optio
 // ones), so the server only checks their shape. 'label' and 'settings' can't
 // be hidden: that would lock everyone, the admin included, out of the app.
 const Slug = z.string().regex(/^[a-z0-9-]{1,40}$/)
+const SlotKeyName = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,40}$/)
 const SettingsBody = z
   .object({
     hidden_tabs: z.array(Slug).max(30),
@@ -52,7 +53,7 @@ const SettingsBody = z
     zpl_example: z.string().max(4000).nullable().optional(),
     cable_label_zpl_template: z.string().max(4000).nullable().optional(),
     // Colour choices per theme and slot (palette colour ids). Omitted = leave as is.
-    theme_colors: z.record(Slug, z.record(Slug, Slug).refine(r => Object.keys(r).length <= 60)).refine(r => Object.keys(r).length <= 50).optional(),
+    theme_colors: z.record(Slug, z.record(SlotKeyName, Slug).refine(r => Object.keys(r).length <= 60)).refine(r => Object.keys(r).length <= 50).optional(),
   })
   .refine(b => !b.hidden_tabs.some(t => t === 'label' || t === 'settings'), { message: 'label and settings tabs cannot be hidden' })
   .refine(b => b.default_theme === null || !b.hidden_themes.includes(b.default_theme), { message: 'default theme cannot be hidden' })
