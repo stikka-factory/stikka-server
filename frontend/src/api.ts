@@ -7,7 +7,6 @@ import {
   getServerLastError,
   onServerPrintersChanged,
   onServerStatsChanged,
-  onServerConnectionChanged,
   getCachedServerStats,
   recordServerPrint,
   fetchServerFonts,
@@ -253,7 +252,7 @@ export function getSourceRepoURL(): string {
   return 'https://github.com/stikka-factory/stikka-server'
 }
 
-// What the About tab shows the app is connected to.
+// What the Label tab names when the server is unreachable.
 export function getConnectionLabel(): string {
   return `server ${getServerBaseURL()}`
 }
@@ -299,13 +298,6 @@ export function subscribePrinters(onChange: (printers: PrinterInfo[]) => void): 
   const listener = () => onChange(currentPrinters())
   printerListeners.add(listener)
   return () => printerListeners.delete(listener)
-}
-
-// Distinct from subscribePrinters(): this fires on the server WebSocket
-// itself (connect/disconnect/error), for UI that only cares about connection
-// status (e.g. the About tab's banner).
-export function subscribeConnection(onChange: () => void): () => void {
-  return onServerConnectionChanged(onChange)
 }
 
 export interface PrinterMeta {

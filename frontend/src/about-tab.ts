@@ -5,31 +5,12 @@ import { el, section } from './dom-helpers'
 import { getCachedServerStatsDetail, getServerPrinterEntries, onServerPrintersChanged, onServerStatsChanged } from './server-client'
 
 export function buildAboutTab(): HTMLElement {
-  const connectionEl = el('div', { class: 'status-msg' })
   const statsEl = el('div', { class: 'about-stats' })
   const readmeEl = el('div', { class: 'about-readme' })
   const root = el('div', { class: 'tab-content' },
-    connectionEl,
     section('Print Statistics', statsEl),
     section('README', readmeEl),
   )
-
-  // ── Server connection ──
-  function updateConnectionInfo(): void {
-    const target = api.getConnectionLabel()
-    const conn = api.getConnectionState()
-    if (conn.connected) {
-      connectionEl.textContent = `Connected to ${target}`
-      connectionEl.className = 'status-msg status-ok'
-    } else {
-      const reason = conn.lastError ? ` (${conn.lastError})` : ''
-      connectionEl.textContent = `Disconnected from ${target}${reason}`
-      connectionEl.className = 'status-msg status-err'
-    }
-  }
-  updateConnectionInfo()
-  const connectionSubscription = api.subscribeConnection(() => updateConnectionInfo())
-  window.addEventListener('beforeunload', () => connectionSubscription(), { once: true })
 
   // Print statistics are kept by the server, so this re-renders live whenever
   // any visitor prints. Rows are sources, columns are printers plus a total.
