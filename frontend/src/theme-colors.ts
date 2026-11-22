@@ -33,7 +33,7 @@ export function contrastBg(hex: string): string {
 }
 
 export type SlotKey =
-  | 'pageBg' | 'border' | 'text' | 'textFaint'
+  | 'pageBg' | 'border' | 'text' | 'link'
   | 'btnPrimaryBg' | 'btnPrimaryFg' | 'btnSecondaryBg' | 'btnSecondaryFg'
   | 'title' | 'subtitle'
   | 'tabActiveBg' | 'tabActiveFg' | 'tabInactiveFg'
@@ -58,7 +58,7 @@ export const SLOT_GROUPS: SlotGroup[] = [
   { name: 'Section title', slots: [{ key: 'sectionBg', label: 'Fill' }, { key: 'sectionFg', label: 'Text' }] },
   { name: 'Subsection title', slots: [{ key: 'subsection', label: 'Text' }] },
   { name: 'Text', slots: [{ key: 'text', label: 'Text' }] },
-  { name: 'Text faint', slots: [{ key: 'textFaint', label: 'Text' }] },
+  { name: 'Links', slots: [{ key: 'link', label: 'Text' }] },
   { name: 'Slider', slots: [{ key: 'sliderFg', label: 'Colour (track is 50% of it)' }] },
 ]
 
@@ -79,9 +79,9 @@ export function isTheme(v: unknown): v is Theme {
   return typeof v === 'string' && v in THEME_NAMES
 }
 
-function make(bg: string, text: string, faint: string, accent: string, secondary: string): SlotColors {
+function make(bg: string, text: string, accent: string, secondary: string): SlotColors {
   return {
-    pageBg: bg, border: accent, text, textFaint: faint,
+    pageBg: bg, border: accent, text, link: accent,
     btnPrimaryBg: accent, btnPrimaryFg: bg, btnSecondaryBg: secondary, btnSecondaryFg: bg,
     title: accent, subtitle: text,
     tabActiveBg: accent, tabActiveFg: bg, tabInactiveFg: text,
@@ -92,10 +92,10 @@ function make(bg: string, text: string, faint: string, accent: string, secondary
 }
 
 export const DEFAULTS: Record<Theme, SlotColors> = {
-  alice: make('neutral', 'dark', 'additional-11', 'additional-04', 'additional-02'),
-  bob: make('neutral', 'dark', 'additional-11', 'primary', 'additional-01'),
-  eve: make('dark', 'additional-04', 'additional-10', 'additional-04', 'additional-02'),
-  mallory: make('dark', 'primary', 'additional-08', 'primary', 'additional-01'),
+  alice: make('neutral', 'dark', 'additional-04', 'additional-02'),
+  bob: make('neutral', 'dark', 'primary', 'additional-01'),
+  eve: make('dark', 'additional-04', 'additional-04', 'additional-02'),
+  mallory: make('dark', 'primary', 'primary', 'additional-01'),
 }
 
 export type ThemeOverrides = Record<string, Record<string, string>>
@@ -124,7 +124,7 @@ export function cssVars(c: SlotColors): Record<string, string> {
     '--bg-elements': h('pageBg'),
     '--border': h('border'),
     '--text': h('text'),
-    '--dim': h('textFaint'),
+    '--link': h('link'),
     '--accent': h('btnPrimaryBg'),
     '--on-accent': h('btnPrimaryFg'),
     '--primary': h('btnSecondaryBg'),
