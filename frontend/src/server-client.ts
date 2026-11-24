@@ -15,12 +15,14 @@ interface ServerPrinter {
   error: { code: string; message?: string } | null
   printer: {
     protocol?: string
+    method?: string
     dpi?: number
     label?: Partial<PrinterInfo['label']>
     capabilities?: Record<string, unknown>
   } | null
   roll: { state: 'ok' | 'low' | 'empty'; source: string } | null
-  location: { lat: number; lon: number } | null
+  // source: 'manual' (pinned here), 'node' (set on the printer) or 'wifi'.
+  location: { lat: number; lon: number; source?: string | null } | null
   details?: string | null
   firmware?: string | null
   firmware_env?: string | null
@@ -54,6 +56,11 @@ export interface ServerPrinterEntry {
   firmwareEnv: string | null
   update: FirmwareUpdateState | null
   coords: { lat: number; lon: number } | null
+  coordsSource: string | null
+  // Connection as the printer reports it, e.g. "zpl_network"; null if unknown.
+  connection: string | null
+  // Resolution the printer reported (printer.dpi falls back to 203).
+  reportedDpi: number | null
 }
 
 type ServerEvent =
@@ -132,6 +139,9 @@ export function getServerPrinterEntries(): ServerPrinterEntry[] {
       firmwareEnv: p.firmware_env ?? null,
       update: p.update ?? null,
       coords: p.location ? { lat: p.location.lat, lon: p.location.lon } : null,
+      coordsSource: p.location?.source ?? null,
+      connection: p.printer?.protocol && p.printer.method ? `${p.printer.protocol}_${p.printer.method}` : null,
+      reportedDpi: typeof p.printer?.dpi === 'number' ? p.printer.dpi : null,
     }))
 }
 
