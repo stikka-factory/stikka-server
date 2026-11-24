@@ -1,5 +1,7 @@
 // Settings > Printers: remote management. Lists every printer with its
-// firmware, lets an admin edit its name, label size and location, and pushes the matching image from this server's firmware
+// firmware, lets an admin edit it with the commissioning form (name, label
+// size and location through the server, the rest over USB), and pushes the
+// matching image from this server's firmware
 // catalog to the ones that are online. Also where unused printers are deleted.
 
 import {
@@ -15,6 +17,18 @@ import {
   type ServerPrinterEntry,
 } from './server-client'
 import { btn, el, section } from './dom-helpers'
+import {
+  PRINTER_TYPES,
+  WEB_SERIAL_NOTE,
+  atRunOutput,
+  atSettings,
+  buildCommissionForm,
+  checkCommissionValues,
+  parseCoords,
+  runAtCommission,
+  webSerial,
+  type CommissionValues,
+} from './at-commission'
 
 const BUSY = new Set(['requested', 'downloading', 'flashing', 'rebooting'])
 // An update the node never reported on (it vanished mid-way) stops counting
@@ -77,70 +91,148 @@ export function buildPrinterManagement(
     }
   }
 
-  // Which printer's edit form is open, so a live printer update doesn't close it.
+  // Which printer's edit form is open. The form element is kept across
+  // re-renders, so a live printer update doesn't wipe what is being typed
+  // (or a USB run in progress).
   let editing: string | null = null
-  const drafts = new Map<string, { name: string; width: string; length: string; coords: string }>()
+  const forms = new Map<string, HTMLElement>()
 
-  function parseCoords(text: string): { lat: number; lon: number } | null | 'bad' {
-    const t = text.trim()
-    if (!t) return null
-    const m = t.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/)
-    if (!m) return 'bad'
-    const lat = Number(m[1]), lon = Number(m[2])
-    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : 'bad'
+  const entryFor = (nodeId: string): ServerPrinterEntry | undefined =>
+    getServerPrinterEntries().find(x => x.printer.nodeId === nodeId)
+
+  const fmtCoords = (c: { lat: number; lon: number }): string => `${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`
+
+  function closeForm(nodeId: string): void {
+    forms.delete(nodeId)
+    editing = null
+    renderList()
+  }
+
+  // The commissioning form, filled in with what the server knows about the printer.
+  function startValues(e: ServerPrinterEntry): Partial<CommissionValues> {
+    const known = PRINTER_TYPES.find(t => t === e.connection)
+    return {
+      name: e.printer.name,
+      details: e.printer.details,
+      // A pin set here or on the printer shows as fixed; a Wi-Fi fix or none as automatic.
+      location: e.coords && (e.coordsSource === 'manual' || e.coordsSource === 'node') ? 'fixed' : 'auto',
+      coords: e.coords ? fmtCoords(e.coords) : '',
+      type: known ?? '',
+      dpi: e.reportedDpi ? String(e.reportedDpi) : '',
+      width: String(e.printer.label.width),
+      length: String(e.printer.label.length),
+    }
   }
 
   function editForm(e: ServerPrinterEntry): HTMLElement {
     const nodeId = e.printer.nodeId ?? ''
-    const draft = drafts.get(nodeId) ?? {
-      name: e.printer.name,
-      width: String(e.printer.label.width),
-      length: String(e.printer.label.length),
-      coords: e.coords ? `${e.coords.lat.toFixed(5)}, ${e.coords.lon.toFixed(5)}` : '',
+    const kept = forms.get(nodeId)
+    if (kept) return kept
+
+    const form = buildCommissionForm(startValues(e), true)
+    const base = form.initial
+    const output = atRunOutput()
+    const outMsg: Msg = { set: output.setStatus, el: output.el[0] }
+    let busy = false
+
+    // Checks shared by both buttons; returns the values or says why not.
+    const read = (): CommissionValues | null => {
+      const v = form.values()
+      const problem = checkCommissionValues(v, true)
+      const width = Number(v.width), length = Number(v.length)
+      if (!v.name) output.setStatus('Enter a name.', false)
+      else if (problem) output.setStatus(problem, false)
+      else if (!Number.isInteger(width) || width < 1 || !Number.isInteger(length) || length < 0) {
+        output.setStatus('Label width must be at least 1 mm and length 0 or more (0 = endless).', false)
+      } else if (v.dpi && !/^\d+$/.test(v.dpi)) output.setStatus('Resolution must be a whole number of dpi.', false)
+      else if (v.port && !/^\d+$/.test(v.port)) output.setStatus('Port must be a number.', false)
+      else return v
+      return null
     }
-    drafts.set(nodeId, draft)
-    const field = (label: string, key: keyof typeof draft, attrs: Record<string, string> = {}): HTMLElement => {
-      const input = el('input', { class: 'settings-input', value: draft[key], ...attrs }) as HTMLInputElement
-      input.addEventListener('input', () => { draft[key] = input.value })
-      return el('label', {}, label, input)
+
+    // Name and location pin live on the server, so they change whether or not
+    // the printer is online.
+    const saveServerSide = async (v: CommissionValues): Promise<void> => {
+      const current = entryFor(nodeId)
+      if (!current) throw new Error('This printer no longer exists.')
+      if (v.name !== current.printer.name) await renameServerPrinter(nodeId, v.name)
+      const locationChanged = v.location !== base.location || (v.location === 'fixed' && v.coords !== base.coords)
+      if (locationChanged) {
+        const pos = v.location === 'fixed' ? parseCoords(v.coords) : null
+        if (pos && pos !== 'bad') await setServerPrinterLocation(nodeId, pos)
+        else if (current.coordsSource === 'manual') await setServerPrinterLocation(nodeId, null)
+      }
     }
-    const formMsg = makeStatus()
+
     const save = btn('Save', 'btn btn-primary btn-small', async () => {
-      const name = draft.name.trim()
-      const width = Number(draft.width), length = Number(draft.length)
-      const pos = parseCoords(draft.coords)
-      if (!name) { formMsg.set('Enter a name.', false); return }
-      if (!Number.isInteger(width) || width < 1 || !Number.isInteger(length) || length < 0) {
-        formMsg.set('Label width must be at least 1 mm and length 0 or more (0 = endless).', false)
+      if (busy) return
+      const v = read()
+      if (!v) return
+      const sizeChanged = v.width !== base.width || v.length !== base.length
+      if (sizeChanged && !entryFor(nodeId)?.online) {
+        output.setStatus('The printer is offline, so its label size cannot be changed through the server. Use "Apply over USB…".', false)
         return
       }
-      if (pos === 'bad') { formMsg.set('Location must be "latitude, longitude", e.g. 47.3769, 8.5417, or empty.', false); return }
-      const sizeChanged = width !== e.printer.label.width || length !== e.printer.label.length
-      if (sizeChanged && !e.online) { formMsg.set('The printer is offline, so its label size cannot be changed now.', false); return }
+      // Everything else only reaches the printer over USB.
+      const usbOnly = atSettings(v, base).filter(([k]) => !['label.width', 'label.length', 'location'].includes(k))
+      busy = true
       try {
-        if (name !== e.printer.name) await renameServerPrinter(nodeId, name)
-        if (sizeChanged) await setServerPrinterLabel(nodeId, width, length)
-        const had = e.coords ? `${e.coords.lat.toFixed(5)}, ${e.coords.lon.toFixed(5)}` : ''
-        if (draft.coords.trim() !== had) await setServerPrinterLocation(nodeId, pos)
-        drafts.delete(nodeId)
-        editing = null
-        msg.set(`Saved "${name}".`, true)
-        renderList()
+        await saveServerSide(v)
+        if (sizeChanged) await setServerPrinterLabel(nodeId, Number(v.width), Number(v.length))
+        if (usbOnly.length > 0) {
+          output.setStatus(`Saved name, label size and location. ${usbOnly.map(([k]) => k).join(', ')} can only be changed over USB: use "Apply over USB…".`, true)
+          return
+        }
+        msg.set(`Saved "${v.name}".`, true)
+        closeForm(nodeId)
       } catch (err) {
-        fail(formMsg, err)
+        fail(outMsg, err)
+      } finally {
+        busy = false
       }
     })
-    return el('div', { class: 'printer-edit' },
-      field('Name', 'name', { maxlength: '64' }),
-      field('Label width (mm)', 'width', { type: 'number', min: '1' }),
-      field('Label length (mm, 0 = endless)', 'length', { type: 'number', min: '0' }),
-      field('Location (latitude, longitude; empty = automatic)', 'coords', { placeholder: '47.3769, 8.5417' }),
+
+    const usb = btn('Apply over USB…', 'btn btn-secondary btn-small', async () => {
+      if (busy) return
+      const v = read()
+      if (!v) return
+      const settings = atSettings(v, base)
+      const expectName = entryFor(nodeId)?.printer.name ?? base.name
+      busy = true
+      save.disabled = usb.disabled = true
+      output.reset()
+      try {
+        await saveServerSide(v)
+        if (settings.length === 0) {
+          msg.set(`Saved "${v.name}". Nothing else changed, so nothing was sent over USB.`, true)
+          closeForm(nodeId)
+          return
+        }
+        const done = await runAtCommission({ settings, expectName, log: output.log, setStatus: output.setStatus })
+        msg.set(`"${v.name}": ${done}`, true)
+        closeForm(nodeId)
+      } catch (err) {
+        fail(outMsg, err)
+      } finally {
+        busy = false
+        save.disabled = usb.disabled = false
+      }
+    })
+
+    const serial = Boolean(webSerial())
+    const root = el('div', { class: 'printer-edit' },
+      el('p', {}, 'The same settings as commissioning. "Save" changes the name, label size (printer online) and location through the server. "Apply over USB…" also sends Wi-Fi, printer type, connection, resolution, details and the web UI password: connect the printer\'s programming/UART USB port and hold BOOT for 10 seconds when asked. Only changed fields are sent and the printer stays paired.'),
+      form.el,
       el('div', { class: 'settings-row' },
         save,
-        btn('Cancel', 'btn btn-outline btn-small', () => { drafts.delete(nodeId); editing = null; renderList() }),
+        ...(serial ? [usb] : []),
+        btn('Cancel', 'btn btn-outline btn-small', () => { if (!busy) closeForm(nodeId) }),
       ),
-      formMsg.el,
+      ...(serial ? [] : [el('p', {}, WEB_SERIAL_NOTE)]),
+      ...output.el,
     )
+    forms.set(nodeId, root)
+    return root
   }
 
   async function updateAll(): Promise<void> {
