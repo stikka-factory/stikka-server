@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import type { WebSocket } from 'ws'
 import type { Config } from './config.js'
 import type { Db } from './db.js'
-import type { Geolocator } from './geolocate.js'
+import type { Geolocator, GeoSubmitter } from './geolocate.js'
 import { newJobId } from './auth.js'
 import {
   envelopeFor,
@@ -146,6 +146,7 @@ export class Hub {
     private config: Config,
     private geolocate: Geolocator,
     private log: { warn: (obj: unknown, msg?: string) => void; info: (obj: unknown, msg?: string) => void },
+    private geoSubmit: GeoSubmitter | null = null,
   ) {}
 
   start(): void {
@@ -428,7 +429,31 @@ export class Hub {
         return
 
       case 'wifi.scan': {
-        const scan = { aps: msg.aps.length, provider: this.config.GEO_PROVIDER }
+        const providers = this.config.GEO_PROVIDER.join(',') || 'none'
+        const scan = { aps: msg.aps.length, provider: providers }
+        // A location set by hand wins over Wi-Fi anyway: skip the lookup and,
+        // if enabled, give the scan and that location to beaconDB instead.
+        const { rows: pinned } = await this.db.query<{ source: string; lat: number; lon: number }>(
+          `select location_source as source, lat, lon from nodes
+           where id = $1 and location_source in ('manual', 'node') and lat is not null and lon is not null`,
+          [nodeId],
+        )
+        const pin = pinned[0]
+        if (pin) {
+          if (!this.geoSubmit) {
+            await this.event(nodeId, 'wifi scan: location set by hand, lookup skipped', scan)
+          } else if (msg.aps.length < 2) {
+            await this.event(nodeId, `wifi scan: too few access points to submit to beaconDB (${msg.aps.length})`, scan)
+          } else {
+            try {
+              await this.geoSubmit(msg.aps, { lat: pin.lat, lon: pin.lon })
+              await this.event(nodeId, `wifi scan: submitted ${msg.aps.length} access points to beaconDB at ${pin.lat}, ${pin.lon}`, scan)
+            } catch (err) {
+              await this.event(nodeId, 'wifi scan: beaconDB submission failed', { ...scan, err }, 'warn')
+            }
+          }
+          return
+        }
         if (msg.aps.length < 2) {
           await this.event(nodeId, `wifi scan: too few access points to locate (${msg.aps.length}, need 2)`, scan)
           return
@@ -445,9 +470,9 @@ export class Hub {
         if (!fix) {
           await this.event(
             nodeId,
-            this.config.GEO_PROVIDER === 'none'
+            this.config.GEO_PROVIDER.length === 0
               ? 'wifi scan: geolocation is off (GEO_PROVIDER=none)'
-              : `wifi scan: ${this.config.GEO_PROVIDER} has no location for these ${msg.aps.length} access points`,
+              : `wifi scan: ${providers} found no location for these ${msg.aps.length} access points`,
             scan,
           )
           return
@@ -460,7 +485,8 @@ export class Hub {
         )
         await this.event(
           nodeId,
-          `wifi location ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)} (±${Math.round(fix.accuracy_m)} m)` +
+          `wifi location ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)} (±${Math.round(fix.accuracy_m)} m` +
+            (fix.provider ? ` via ${fix.provider})` : ')') +
             (rowCount ? '' : ' ignored: location set manually'),
           { ...scan, lat: fix.lat, lon: fix.lon, accuracy_m: fix.accuracy_m },
         )

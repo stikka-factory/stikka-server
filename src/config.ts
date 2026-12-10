@@ -5,6 +5,8 @@ const boolFlag = z
   .transform(v => v === 'true')
   .optional()
 
+export type GeoProviderName = 'beacondb' | 'google'
+
 const Env = z.object({
   PORT: z.coerce.number().int().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -18,9 +20,18 @@ const Env = z.object({
   DATA_DIR: z.string().default('./data'),
   // Built stikka-mqtt frontend to serve at /. Optional.
   WEB_ROOT: z.string().optional(),
-  // Wi-Fi geolocation provider: none | beacondb | google
-  GEO_PROVIDER: z.enum(['none', 'beacondb', 'google']).default('none'),
+  // Wi-Fi geolocation providers, tried in order until one has a location:
+  // none | beacondb | google, or a list such as "beacondb,google".
+  GEO_PROVIDER: z
+    .string()
+    .default('none')
+    .transform(v => v.split(',').map(p => p.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(['none', 'beacondb', 'google'])))
+    .transform(list => list.filter(p => p !== 'none') as GeoProviderName[]),
   GEO_API_KEY: z.string().optional(),
+  // Contribute to beaconDB: a Wi-Fi scan from a printer whose location was
+  // set by hand (web app pin or AT+location) is submitted with that location.
+  BEACONDB_SUBMIT: boolFlag,
   PAIRING_CODE_TTL_S: z.coerce.number().int().positive().default(15 * 60),
   JOB_TTL_S: z.coerce.number().int().positive().default(5 * 60),
   PING_INTERVAL_S: z.coerce.number().int().positive().default(20),
@@ -44,7 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const issues = parsed.error.issues.map(i => `  ${i.path.join('.')}: ${i.message}`).join('\n')
     throw new Error(`Invalid environment:\n${issues}`)
   }
-  if (parsed.data.GEO_PROVIDER === 'google' && !parsed.data.GEO_API_KEY) {
+  if (parsed.data.GEO_PROVIDER.includes('google') && !parsed.data.GEO_API_KEY) {
     throw new Error('GEO_PROVIDER=google needs GEO_API_KEY')
   }
   return parsed.data

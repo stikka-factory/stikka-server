@@ -9,13 +9,20 @@ import { ADMIN, api, connectBrowser, connectNode, enroll, startServer, type Test
 
 let server: TestServer
 let geoCalls: AccessPoint[][]
+let geoSubmits: { aps: AccessPoint[]; position: { lat: number; lon: number } }[]
 
 beforeEach(async () => {
   geoCalls = []
-  server = await startServer(async aps => {
-    geoCalls.push(aps)
-    return { lat: 47.37, lon: 8.54, accuracy_m: 30 }
-  })
+  geoSubmits = []
+  server = await startServer(
+    async aps => {
+      geoCalls.push(aps)
+      return { lat: 47.37, lon: 8.54, accuracy_m: 30 }
+    },
+    async (aps, position) => {
+      geoSubmits.push({ aps, position })
+    },
+  )
 })
 
 afterEach(async () => {
@@ -324,6 +331,18 @@ describe('location', () => {
     await new Promise(r => setTimeout(r, 200))
     printer = (await api(server, 'GET', '/api/printers')).json.printers[0]
     expect(printer.location).toMatchObject({ lat: 47.37, source: 'wifi' })
+    node.close()
+  })
+
+  it('submits a pinned printer\'s scan to beaconDB instead of looking it up', async () => {
+    const creds = await enroll(server, 'p1')
+    await api(server, 'PUT', `/api/printers/${creds.node_id}/location`, { lat: 46.5, lon: 7.25 }, ADMIN)
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    node.send({ type: 'wifi.scan', aps })
+    await new Promise(r => setTimeout(r, 200))
+    expect(geoCalls).toEqual([])
+    expect(geoSubmits).toEqual([{ aps, position: { lat: 46.5, lon: 7.25 } }])
     node.close()
   })
 })

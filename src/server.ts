@@ -7,7 +7,7 @@ import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { type FastifyInstance } from 'fastify'
 import type { Config } from './config.js'
 import { createDb, migrate, type Db } from './db.js'
-import { createGeolocator, type Geolocator } from './geolocate.js'
+import { createBeaconDbSubmitter, createGeolocator, type Geolocator, type GeoSubmitter } from './geolocate.js'
 import { Hub } from './hub.js'
 import { apiRoutes } from './routes/api.js'
 import { nodeRoutes } from './routes/node.js'
@@ -20,7 +20,7 @@ export interface App {
 
 export async function buildApp(
   config: Config,
-  overrides: { geolocator?: Geolocator; logger?: boolean } = {},
+  overrides: { geolocator?: Geolocator; geoSubmitter?: GeoSubmitter | null; logger?: boolean } = {},
 ): Promise<App> {
   const app = Fastify({
     // No pid/hostname (constant inside the container) and no line per HTTP
@@ -36,7 +36,9 @@ export async function buildApp(
   await migrate(db)
 
   const geolocator = overrides.geolocator ?? createGeolocator(config.GEO_PROVIDER, config.GEO_API_KEY)
-  const hub = new Hub(db, config, geolocator, app.log)
+  const geoSubmitter =
+    overrides.geoSubmitter !== undefined ? overrides.geoSubmitter : config.BEACONDB_SUBMIT ? createBeaconDbSubmitter() : null
+  const hub = new Hub(db, config, geolocator, app.log, geoSubmitter)
 
   await app.register(fastifyRateLimit, { global: false })
   await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } })

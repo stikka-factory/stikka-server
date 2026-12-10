@@ -2,7 +2,7 @@ import pg from 'pg'
 import WebSocket from 'ws'
 import type { Config } from '../src/config.js'
 import { loadConfig } from '../src/config.js'
-import type { Geolocator } from '../src/geolocate.js'
+import type { Geolocator, GeoSubmitter } from '../src/geolocate.js'
 import { buildApp, type App } from '../src/server.js'
 
 export const ADMIN = 'test-admin-token-0123456789'
@@ -20,7 +20,7 @@ export async function resetDb(): Promise<void> {
   await client.end()
 }
 
-export async function startServer(geolocator?: Geolocator): Promise<TestServer> {
+export async function startServer(geolocator?: Geolocator, geoSubmitter?: GeoSubmitter): Promise<TestServer> {
   await resetDb()
   const config = loadConfig({
     DATABASE_URL,
@@ -29,7 +29,7 @@ export async function startServer(geolocator?: Geolocator): Promise<TestServer> 
     PUBLIC_URL: 'http://127.0.0.1:1',
     PING_INTERVAL_S: '60',
   })
-  const built = await buildApp(config, { geolocator, logger: false })
+  const built = await buildApp(config, { geolocator, geoSubmitter: geoSubmitter ?? null, logger: false })
   await built.app.listen({ port: 0, host: '127.0.0.1' })
   const address = built.app.server.address()
   if (!address || typeof address === 'string') throw new Error('no address')
