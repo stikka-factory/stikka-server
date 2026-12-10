@@ -23,7 +23,10 @@ export async function buildApp(
   overrides: { geolocator?: Geolocator; logger?: boolean } = {},
 ): Promise<App> {
   const app = Fastify({
-    logger: overrides.logger ?? true,
+    // No pid/hostname (constant inside the container) and no line per HTTP
+    // request: printer events are logged by the hub, errors still are.
+    logger: (overrides.logger ?? true) ? { base: undefined } : false,
+    disableRequestLogging: true,
     // Base64 label images are well past Fastify's 1 MB default.
     bodyLimit: Math.ceil(config.MAX_JOB_BYTES * 1.4) + 64 * 1024,
     trustProxy: true,

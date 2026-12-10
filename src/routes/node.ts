@@ -100,7 +100,7 @@ export async function nodeRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub;
 
         await client.query('update pairing_codes set used_at = now(), node_id = $2 where code = $1', [code, nodeId])
         await client.query('commit')
-        req.log.info({ nodeId, name }, 'node enrolled')
+        req.log.info({ printer: name, nodeId }, `[${name}] enrolled`)
         return { node_id: nodeId, node_secret: secret, name, ws_url: wsUrl(config.PUBLIC_URL) }
       } catch (err) {
         await client.query('rollback').catch(() => {})

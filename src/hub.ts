@@ -122,6 +122,18 @@ function zeroCounts(): Counts {
 interface LiveNode {
   socket: WebSocket
   alive: boolean
+  // The first status after connecting tells whether the node just booted.
+  uptimeSeen: boolean
+}
+
+// A node whose first status after connecting reports less uptime than this
+// was restarted, not just reconnected.
+const RESTART_UPTIME_S = 300
+
+function labelText(label: unknown): string {
+  const l = label as { width?: unknown; length?: unknown } | null | undefined
+  if (!l || typeof l.width !== 'number') return 'unknown'
+  return typeof l.length === 'number' && l.length > 0 ? `${l.width}x${l.length} mm` : `${l.width} mm continuous`
 }
 
 export class Hub {
@@ -183,6 +195,24 @@ export class Hub {
     return this.nodes.has(nodeId)
   }
 
+  // ── Event log ────────────────────────────────────────────────────────────
+
+  // One line per printer event, led by the printer's name so it is readable
+  // in a plain journal view.
+  private async printerName(nodeId: string): Promise<string> {
+    const { rows } = await this.db.query<{ name: string }>('select name from nodes where id = $1', [nodeId])
+    return rows[0]?.name ?? nodeId
+  }
+
+  private async event(nodeId: string, msg: string, extra: Record<string, unknown> = {}, level: 'info' | 'warn' = 'info'): Promise<void> {
+    const printer = await this.printerName(nodeId)
+    this.log[level]({ printer, nodeId, ...extra }, `[${printer}] ${msg}`)
+  }
+
+  private eventLater(nodeId: string, msg: string, extra: Record<string, unknown> = {}, level: 'info' | 'warn' = 'info'): void {
+    void this.event(nodeId, msg, extra, level).catch(err => this.log.warn({ err, nodeId }, 'event log failed'))
+  }
+
   // ── Browsers ─────────────────────────────────────────────────────────────
 
   async attachBrowser(socket: WebSocket): Promise<void> {
@@ -216,7 +246,7 @@ export class Hub {
     const previous = this.nodes.get(nodeId)
     if (previous) previous.socket.close(4000, 'replaced by a newer connection')
 
-    const live: LiveNode = { socket, alive: true }
+    const live: LiveNode = { socket, alive: true, uptimeSeen: false }
     this.nodes.set(nodeId, live)
     socket.on('pong', () => {
       live.alive = true
@@ -231,12 +261,14 @@ export class Hub {
         .then(() => this.onNodeText(nodeId, text))
         .catch(err => this.log.warn({ err, nodeId }, 'node message failed'))
     })
-    socket.on('close', () => {
+    socket.on('close', (code, reason) => {
       if (this.nodes.get(nodeId)?.socket !== socket) return
       this.nodes.delete(nodeId)
+      const why = reason.toString() || (code === 1006 ? 'connection lost' : code === 1000 || code === 1005 ? 'closed by the printer' : `code ${code}`)
+      this.eventLater(nodeId, `disconnected (${why})`, { code })
       void this.markOffline(nodeId).catch(err => this.log.warn({ err, nodeId }, 'mark offline failed'))
     })
-    socket.on('error', err => this.log.warn({ err, nodeId }, 'node socket error'))
+    socket.on('error', err => this.eventLater(nodeId, 'connection error', { err }, 'warn'))
 
     const { rows } = await this.db.query<{ name: string }>(
       'update nodes set online = true, last_seen = now() where id = $1 returning name',
@@ -249,6 +281,7 @@ export class Hub {
       server_time: new Date().toISOString(),
       ping_interval_s: this.config.PING_INTERVAL_S,
     })
+    await this.event(nodeId, previous ? 'reconnected (replacing its old connection)' : 'connected')
     await this.broadcastPrinter(nodeId)
     await this.offerPendingJobs(nodeId)
   }
@@ -270,6 +303,7 @@ export class Hub {
       // Two missed pings in a row (no pong since the previous round) and the
       // node is considered gone.
       if (!live.alive) {
+        this.eventLater(nodeId, 'stopped answering pings, dropping the connection', {}, 'warn')
         live.socket.terminate()
         continue
       }
@@ -287,12 +321,12 @@ export class Hub {
     try {
       json = JSON.parse(text)
     } catch {
-      this.log.warn({ nodeId }, 'node sent invalid JSON')
+      await this.event(nodeId, 'sent invalid JSON', {}, 'warn')
       return
     }
     const parsed = NodeMessage.safeParse(json)
     if (!parsed.success) {
-      this.log.warn({ nodeId, issues: parsed.error.issues.slice(0, 5) }, 'node sent an invalid message')
+      await this.event(nodeId, 'sent an invalid message', { issues: parsed.error.issues.slice(0, 5) }, 'warn')
       return
     }
     await this.handleNodeMessage(nodeId, parsed.data)
@@ -300,7 +334,12 @@ export class Hub {
 
   async handleNodeMessage(nodeId: string, msg: NodeMessage): Promise<void> {
     switch (msg.type) {
-      case 'hello':
+      case 'hello': {
+        const { rows: before } = await this.db.query<{ firmware: string | null; label: unknown; details: string | null }>(
+          `select firmware, printer->'label' as label, details from nodes where id = $1`,
+          [nodeId],
+        )
+        const prev = before[0]
         await this.db.query(
           `update nodes set firmware = $2, printer = coalesce($3, printer), last_seen = now(),
              firmware_env = coalesce($4, firmware_env), details = coalesce($5, details),
@@ -310,12 +349,43 @@ export class Hub {
            where id = $1`,
           [nodeId, msg.firmware, msg.printer ? JSON.stringify(msg.printer) : null, msg.firmware_env ?? null, msg.details ?? null],
         )
+        if (prev) {
+          if (prev.firmware && prev.firmware !== msg.firmware) {
+            await this.event(nodeId, `firmware changed: ${prev.firmware} -> ${msg.firmware}`)
+          }
+          const label = msg.printer?.label
+          if (label && labelText(prev.label) !== labelText(label)) {
+            await this.event(nodeId, `label size changed: ${labelText(prev.label)} -> ${labelText(label)}`)
+          }
+          if (msg.details !== undefined && (prev.details ?? '') !== msg.details) {
+            await this.event(nodeId, `details changed: "${prev.details ?? ''}" -> "${msg.details}"`)
+          }
+        }
         await this.applyNodeLocation(nodeId, msg)
         if (msg.name) await this.applyNodeSideName(nodeId, msg.name)
         await this.broadcastPrinter(nodeId)
         return
+      }
 
-      case 'status':
+      case 'status': {
+        const live = this.nodes.get(nodeId)
+        const uptime = msg.node?.uptime_s
+        if (live && !live.uptimeSeen && uptime !== undefined) {
+          live.uptimeSeen = true
+          if (uptime < RESTART_UPTIME_S) await this.event(nodeId, `restarted (up ${uptime} s)`, { uptime_s: uptime })
+        }
+        const { rows: prevState } = await this.db.query<{ state: string }>('select state from nodes where id = $1', [nodeId])
+        // idle <-> printing is already covered by the job lines.
+        const notable = (state: string) => state === 'error' || state === 'paused'
+        if (prevState[0] && prevState[0].state !== msg.state && (notable(prevState[0].state) || notable(msg.state))) {
+          const err = msg.error ? `: ${msg.error.code}${msg.error.message ? ` (${msg.error.message})` : ''}` : ''
+          await this.event(
+            nodeId,
+            `state ${prevState[0].state} -> ${msg.state}${err}`,
+            msg.error ? { error: msg.error } : {},
+            msg.state === 'error' ? 'warn' : 'info',
+          )
+        }
         await this.db.query(
           `update nodes set
              state = $2,
@@ -337,8 +407,15 @@ export class Hub {
         if (msg.name) await this.applyNodeSideName(nodeId, msg.name)
         await this.broadcastPrinter(nodeId)
         return
+      }
 
       case 'firmware.update.status':
+        await this.event(
+          nodeId,
+          `firmware update ${msg.version}: ${msg.status}${msg.message ? ` (${msg.message})` : ''}`,
+          {},
+          msg.status === 'failed' ? 'warn' : 'info',
+        )
         await this.db.query(
           `update nodes set update_status = $2, update_message = $3, update_at = now() where id = $1 and update_target is not null`,
           [nodeId, msg.status, msg.message ?? null],
@@ -351,22 +428,27 @@ export class Hub {
         return
 
       case 'wifi.scan': {
-        const scan = { nodeId, aps: msg.aps.length, provider: this.config.GEO_PROVIDER }
+        const scan = { aps: msg.aps.length, provider: this.config.GEO_PROVIDER }
         if (msg.aps.length < 2) {
-          this.log.info(scan, 'wifi scan: too few access points to locate (need 2)')
+          await this.event(nodeId, `wifi scan: too few access points to locate (${msg.aps.length}, need 2)`, scan)
           return
         }
+        let geoError: unknown
         const fix = await this.geolocate(msg.aps).catch(err => {
-          this.log.warn({ ...scan, err }, 'geolocation failed')
+          geoError = err
           return undefined
         })
-        if (fix === undefined) return
+        if (fix === undefined) {
+          await this.event(nodeId, 'wifi scan: geolocation failed', { ...scan, err: geoError }, 'warn')
+          return
+        }
         if (!fix) {
-          this.log.info(
-            scan,
+          await this.event(
+            nodeId,
             this.config.GEO_PROVIDER === 'none'
               ? 'wifi scan: geolocation is off (GEO_PROVIDER=none)'
-              : 'wifi scan: provider has no location for these access points',
+              : `wifi scan: ${this.config.GEO_PROVIDER} has no location for these ${msg.aps.length} access points`,
+            scan,
           )
           return
         }
@@ -376,9 +458,11 @@ export class Hub {
            where id = $1 and coalesce(location_source, '') not in ('manual', 'node')`,
           [nodeId, fix.lat, fix.lon, fix.accuracy_m],
         )
-        this.log.info(
+        await this.event(
+          nodeId,
+          `wifi location ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)} (±${Math.round(fix.accuracy_m)} m)` +
+            (rowCount ? '' : ' ignored: location set manually'),
           { ...scan, lat: fix.lat, lon: fix.lon, accuracy_m: fix.accuracy_m },
-          rowCount ? 'wifi geolocation fix stored' : 'wifi geolocation fix ignored: location set manually',
         )
         if (rowCount) await this.broadcastPrinter(nodeId)
         return
@@ -390,19 +474,29 @@ export class Hub {
   // coordinates are kept as source 'node'; 'off' drops a Wi-Fi fix; 'auto'
   // hands control back to Wi-Fi. A location pinned in the web app always wins.
   private async applyNodeLocation(nodeId: string, msg: Extract<NodeMessage, { type: 'hello' }>): Promise<void> {
+    const { rows } = await this.db.query<{ source: string | null; lat: number | null; lon: number | null }>(
+      'select location_source as source, lat, lon from nodes where id = $1',
+      [nodeId],
+    )
+    const prev = rows[0]
     if (msg.location_mode === 'fixed' && msg.location) {
+      if (prev && prev.source !== 'manual' && (prev.source !== 'node' || prev.lat !== msg.location.lat || prev.lon !== msg.location.lon)) {
+        await this.event(nodeId, `location set on the printer: ${msg.location.lat}, ${msg.location.lon}`)
+      }
       await this.db.query(
         `update nodes set lat = $2, lon = $3, accuracy_m = null, location_source = 'node', location_at = now()
          where id = $1 and coalesce(location_source, '') <> 'manual'`,
         [nodeId, msg.location.lat, msg.location.lon],
       )
     } else if (msg.location_mode === 'off') {
+      if (prev && prev.source !== 'manual' && prev.source !== null) await this.event(nodeId, 'location turned off on the printer')
       await this.db.query(
         `update nodes set lat = null, lon = null, accuracy_m = null, location_source = null, location_at = null
          where id = $1 and coalesce(location_source, '') <> 'manual'`,
         [nodeId],
       )
     } else if (msg.location_mode === 'auto') {
+      if (prev?.source === 'node') await this.event(nodeId, 'location switched to Wi-Fi on the printer')
       await this.db.query(
         `update nodes set lat = null, lon = null, accuracy_m = null, location_source = null, location_at = null
          where id = $1 and location_source = 'node'`,
@@ -419,6 +513,7 @@ export class Hub {
       `update nodes set update_target = $2, update_status = 'requested', update_message = null, update_at = now() where id = $1`,
       [nodeId, image.version],
     )
+    await this.event(nodeId, `firmware update to ${image.version} requested`)
     await this.broadcastPrinter(nodeId)
     return true
   }
@@ -439,6 +534,7 @@ export class Hub {
 
   async renameNode(nodeId: string, name: string, opts: { notifyNode: boolean } = { notifyNode: true }): Promise<boolean> {
     if (!NAME_PATTERN.test(name)) throw new RangeError('Name must be 1-64 letters, digits, spaces, dots, dashes or underscores')
+    const oldName = await this.printerName(nodeId)
     try {
       const { rowCount } = await this.db.query('update nodes set name = $2 where id = $1', [nodeId, name])
       if (!rowCount) return false
@@ -447,6 +543,9 @@ export class Hub {
       throw err
     }
     if (opts.notifyNode) this.sendToNode(nodeId, { type: 'config.set', name })
+    if (oldName !== name) {
+      await this.event(nodeId, `renamed from "${oldName}"${opts.notifyNode ? '' : ' on the printer'}`, { oldName })
+    }
     await this.broadcastPrinter(nodeId)
     return true
   }
@@ -454,10 +553,13 @@ export class Hub {
   // Pushes a new label size to the node, which stores it and reports it back
   // in a hello. False when the node is offline (the size lives on the node).
   setNodeLabel(nodeId: string, width: number, length: number): boolean {
-    return this.sendToNode(nodeId, { type: 'config.set', label: { width, length } })
+    const sent = this.sendToNode(nodeId, { type: 'config.set', label: { width, length } })
+    if (sent) this.eventLater(nodeId, `label size ${labelText({ width, length })} sent to the printer`)
+    return sent
   }
 
   async revokeNode(nodeId: string): Promise<boolean> {
+    await this.event(nodeId, 'removed (pairing revoked)')
     const { rowCount } = await this.db.query('delete from nodes where id = $1', [nodeId])
     this.disconnectNode(nodeId, 'revoked')
     if (rowCount) this.broadcast({ type: 'printer.removed', node_id: nodeId })
@@ -469,6 +571,7 @@ export class Hub {
       `update nodes set lat = $2, lon = $3, accuracy_m = null, location_source = 'manual', location_at = now() where id = $1`,
       [nodeId, lat, lon],
     )
+    if (rowCount) await this.event(nodeId, `location pinned in the web app: ${lat}, ${lon}`)
     if (rowCount) await this.broadcastPrinter(nodeId)
     return Boolean(rowCount)
   }
@@ -480,6 +583,7 @@ export class Hub {
        where id = $1 and location_source = 'manual'`,
       [nodeId],
     )
+    if (rowCount) await this.event(nodeId, 'location pin removed in the web app')
     if (rowCount) await this.broadcastPrinter(nodeId)
     return Boolean(rowCount)
   }
@@ -501,6 +605,9 @@ export class Hub {
       [id, input.nodeId, input.payloadType, input.payload, sha, input.copies, this.config.JOB_TTL_S],
     )
     const offered = await this.offerJob(id)
+    if (!offered) {
+      await this.event(input.nodeId, `job ${id} queued (printer offline)`, { jobId: id, payloadType: input.payloadType })
+    }
     return { job_id: id, status: offered ? 'offered' : 'queued', expires_at: rows[0]!.expires_at.toISOString() }
   }
 
@@ -551,6 +658,13 @@ export class Hub {
       expires_at: job.expires_at.toISOString(),
     })
     if (sent) {
+      const bytes = Number(job.payload_size)
+      const size = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
+      await this.event(
+        job.node_id,
+        `job ${jobId} sent: ${job.payload_type}, ${size}, ${job.copies} cop${job.copies === 1 ? 'y' : 'ies'}`,
+        { jobId, payloadType: job.payload_type, bytes: Number(job.payload_size), copies: job.copies },
+      )
       await this.db.query(
         `update jobs set status = 'offered', offered_at = now(), updated_at = now() where id = $1 and status = 'queued'`,
         [jobId],
@@ -576,6 +690,9 @@ export class Hub {
        where id = $1 and node_id = $2 and status not in ('done', 'failed', 'expired')`,
       [jobId, nodeId, status, message],
     )
+    if (rowCount && (status === 'done' || status === 'failed')) {
+      await this.event(nodeId, `job ${jobId} ${status}${message ? `: ${message}` : ''}`, { jobId }, status === 'failed' ? 'warn' : 'info')
+    }
     if (rowCount) this.broadcast({ type: 'job.updated', job_id: jobId, node_id: nodeId, status, message })
   }
 
@@ -585,7 +702,10 @@ export class Hub {
        where status in ('queued', 'offered') and expires_at <= now()
        returning id, node_id`,
     )
-    for (const r of rows) this.broadcast({ type: 'job.updated', job_id: r.id, node_id: r.node_id, status: 'expired' })
+    for (const r of rows) {
+      await this.event(r.node_id, `job ${r.id} expired: the printer did not pick it up in time`, { jobId: r.id }, 'warn')
+      this.broadcast({ type: 'job.updated', job_id: r.id, node_id: r.node_id, status: 'expired' })
+    }
     await this.db.query(`delete from jobs where created_at < now() - interval '30 days'`)
   }
 
