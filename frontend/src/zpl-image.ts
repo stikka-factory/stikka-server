@@ -202,7 +202,7 @@ export async function imageDataURLToZPL(
 // Command byte sequence (order + values) is taken from the same reference
 // implementation ql_raster.cpp cited (github.com/pklaus/brother_ql,
 // raster.py/conversion.py). See that file's header comment for what this
-// deliberately doesn't replicate (per-media offset table, real dithering,
+// deliberately doesn't replicate (real dithering,
 // red/black, 600dpi, status read-back).
 
 export interface QLRasterOptions {
@@ -210,9 +210,36 @@ export interface QLRasterOptions {
   invalidateBytes: number  // 200 = most models, 400 = QL-800/810W/820NWB
   autoCut: boolean
   feedMarginDots: number
-  rightMarginDots: number  // 0 = auto-center; >0 = distance from the head's right edge
+  rightMarginDots: number  // 0 = Brother's value for the media (centered otherwise); >0 = distance from the head's right edge
   labelWidthMm: number
   labelLengthMm: number    // 0 = continuous/endless
+}
+
+// Brother's media table (pklaus/brother_ql labels.py), at 300 dpi: the
+// printable area in dots and its distance from the head's right edge. The
+// media sits against one side of the head, not in its middle, so centering
+// the image on the head puts it off-centre on anything but 62 mm.
+// [width mm, length mm (0 = continuous), printable width, printable length, offset_r]
+const QL_MEDIA: Array<[number, number, number, number, number]> = [
+  [12, 0, 106, 0, 29], [29, 0, 306, 0, 6], [38, 0, 413, 0, 12], [50, 0, 554, 0, 12],
+  [54, 0, 590, 0, 0], [62, 0, 696, 0, 12], [102, 0, 1164, 0, 12], [104, 0, 1200, 0, 12],
+  [17, 54, 165, 566, 0], [17, 87, 165, 956, 0], [23, 23, 202, 202, 42], [29, 42, 306, 425, 6],
+  [29, 90, 306, 991, 6], [38, 90, 413, 991, 12], [39, 48, 425, 495, 6], [52, 29, 578, 271, 0],
+  [60, 87, 672, 954, 18], [62, 29, 696, 271, 12], [62, 100, 696, 1109, 12], [102, 51, 1164, 526, 12],
+  [102, 153, 1164, 1660, 12], [104, 164, 1200, 1822, 12],
+  // Round die-cut (d12, d24, d58).
+  [12, 12, 94, 94, 113], [24, 24, 236, 236, 42], [58, 58, 618, 618, 51],
+]
+// The wide heads (1296 dots: QL-1050/1060N/11xx) add this to every offset.
+const QL_WIDE_EXTRA_OFFSET = 44
+
+// The media entry for a label size, allowing 1 mm either way (a label's
+// nominal size and what the printer reports can differ, e.g. 60x86 vs 60x87).
+export function qlMedia(widthMm: number, lengthMm: number, printheadPx: number): { widthPx: number; lengthPx: number; offsetR: number } | null {
+  const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1
+  const m = QL_MEDIA.find(([w, l]) => near(w, widthMm) && (l === 0 ? lengthMm <= 0 : lengthMm > 0 && near(l, lengthMm)))
+  if (!m) return null
+  return { widthPx: m[2], lengthPx: m[3], offsetR: m[4] + (printheadPx === 1296 ? QL_WIDE_EXTRA_OFFSET : 0) }
 }
 
 function buildQLHeader(opts: QLRasterOptions, printheadPx: number, targetHeightPx: number): number[] {
@@ -339,21 +366,25 @@ export async function imageDataURLToQLRasterBase64(dataURL: string, opts: QLRast
   const rowBytes = printheadPx / 8
 
   const nativeDpi = 300
-  let targetWidthPx = Math.max(1, Math.round((opts.labelWidthMm / 25.4) * nativeDpi))
+  // Known media: scale the image to Brother's printable area and place it
+  // where that area is on the head. A margin set on the printer still wins.
+  const media = qlMedia(opts.labelWidthMm, opts.labelLengthMm, printheadPx)
+  let targetWidthPx = media?.widthPx ?? Math.max(1, Math.round((opts.labelWidthMm / 25.4) * nativeDpi))
   if (targetWidthPx > printheadPx) targetWidthPx = printheadPx
   const targetHeightPx = opts.labelLengthMm > 0
-    ? Math.max(1, Math.round((opts.labelLengthMm / 25.4) * nativeDpi))
+    ? (media?.lengthPx || Math.max(1, Math.round((opts.labelLengthMm / 25.4) * nativeDpi)))
     : Math.max(1, Math.round((srcHeight / srcWidth) * targetWidthPx))
 
-  const offsetPx = opts.rightMarginDots > 0
-    ? Math.max(0, printheadPx - targetWidthPx - opts.rightMarginDots)
+  const rightMargin = opts.rightMarginDots > 0 ? opts.rightMarginDots : media?.offsetR
+  const offsetPx = rightMargin !== undefined
+    ? Math.max(0, printheadPx - targetWidthPx - rightMargin)
     : Math.floor((printheadPx - targetWidthPx) / 2)
 
   const header = buildQLHeader(opts, printheadPx, targetHeightPx)
   const rows = buildQLRasterRows(imgData, targetWidthPx, targetHeightPx, offsetPx, printheadPx, rowBytes)
   const footer = 0x1a // last page, EOF
 
-  console.log(`[print] ql raster: src=${srcWidth}x${srcHeight} target=${targetWidthPx}x${targetHeightPx} printheadPx=${printheadPx} bytes=${header.length + rows.length + 1}`)
+  console.log(`[print] ql raster: src=${srcWidth}x${srcHeight} target=${targetWidthPx}x${targetHeightPx} offset=${offsetPx} printheadPx=${printheadPx} bytes=${header.length + rows.length + 1}`)
 
   return bytesToBase64(new Uint8Array([...header, ...rows, footer]))
 }
