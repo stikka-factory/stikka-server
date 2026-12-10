@@ -351,16 +351,34 @@ export class Hub {
         return
 
       case 'wifi.scan': {
+        const scan = { nodeId, aps: msg.aps.length, provider: this.config.GEO_PROVIDER }
+        if (msg.aps.length < 2) {
+          this.log.info(scan, 'wifi scan: too few access points to locate (need 2)')
+          return
+        }
         const fix = await this.geolocate(msg.aps).catch(err => {
-          this.log.warn({ err, nodeId }, 'geolocation failed')
-          return null
+          this.log.warn({ ...scan, err }, 'geolocation failed')
+          return undefined
         })
-        if (!fix) return
+        if (fix === undefined) return
+        if (!fix) {
+          this.log.info(
+            scan,
+            this.config.GEO_PROVIDER === 'none'
+              ? 'wifi scan: geolocation is off (GEO_PROVIDER=none)'
+              : 'wifi scan: provider has no location for these access points',
+          )
+          return
+        }
         // A location pinned by hand in the web app always wins.
         const { rowCount } = await this.db.query(
           `update nodes set lat = $2, lon = $3, accuracy_m = $4, location_source = 'wifi', location_at = now()
            where id = $1 and coalesce(location_source, '') not in ('manual', 'node')`,
           [nodeId, fix.lat, fix.lon, fix.accuracy_m],
+        )
+        this.log.info(
+          { ...scan, lat: fix.lat, lon: fix.lon, accuracy_m: fix.accuracy_m },
+          rowCount ? 'wifi geolocation fix stored' : 'wifi geolocation fix ignored: location set manually',
         )
         if (rowCount) await this.broadcastPrinter(nodeId)
         return
