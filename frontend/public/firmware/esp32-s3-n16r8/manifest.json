@@ -1,6 +1,6 @@
 {
   "name": "Stikka Firmware (esp32-s3-n16r8)",
-  "version": "1.0.0+6ab33fd",
+  "version": "1.0.0+bc48c3b",
   "new_install_prompt_erase": true,
   "builds": [
     {
