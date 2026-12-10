@@ -1,4 +1,4 @@
-// Settings > Printers: remote management. Lists every printer with its
+// Admin > Printers: remote management. Lists every printer with its
 // firmware, lets an admin edit it with the commissioning form (name, label
 // size and location through the server, the rest over USB), and pushes the
 // matching image from this server's firmware

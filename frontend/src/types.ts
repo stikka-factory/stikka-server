@@ -10,11 +10,11 @@ export interface AppInfo {
   zplRawEnabled: boolean
   cableLabelEnabled: boolean
   cableLabelZPLTemplate?: string
-  // What "reset" in the Settings tab goes back to (server mode only).
+  // What "reset" in the Admin tab goes back to (server mode only).
   zplExampleDefault?: string
   cableLabelZPLTemplateDefault?: string
   textOverlayEnabled: boolean
-  // Site-wide choices an admin makes in the Settings tab (server mode only).
+  // Site-wide choices an admin makes in the Admin tab (server mode only).
   hiddenTabs?: string[]
   hiddenThemes?: string[]
   defaultTheme?: string | null

@@ -288,7 +288,7 @@ export async function recordServerPrint(kind: string, nodeId?: string): Promise<
   })
 }
 
-// ── Admin (Settings tab) ─────────────────────────────────────────────────
+// ── Admin tab ─────────────────────────────────────────────────
 // The admin password is the server's ADMIN_TOKEN. It lives in sessionStorage
 // only, so closing the tab logs out, and is sent as a bearer token.
 
@@ -392,6 +392,19 @@ export async function setServerPrinterLocation(nodeId: string, pos: { lat: numbe
 // Sizes in mm, length 0 = endless. The printer must be online.
 export async function setServerPrinterLabel(nodeId: string, width: number, length: number): Promise<void> {
   await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}/label`, { method: 'PUT', body: JSON.stringify({ width, length }) })
+}
+
+export interface ServerLogEntry {
+  seq: number
+  time: number
+  level: 'info' | 'warn' | 'error'
+  msg: string
+  printer?: string
+}
+
+// Log lines newer than `after` (the `last` of the previous call).
+export async function fetchServerLogs(after = 0): Promise<{ entries: ServerLogEntry[]; last: number }> {
+  return adminRequest(`/api/admin/logs${after > 0 ? `?after=${after}` : ''}`)
 }
 
 export async function fetchFirmwareCatalog(): Promise<FirmwareImage[]> {

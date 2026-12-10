@@ -14,6 +14,7 @@ import type { Config } from '../config.js'
 import type { Db } from '../db.js'
 import { listFirmware } from '../firmware.js'
 import { isStatsKind, NameTakenError, type Hub } from '../hub.js'
+import type { LogBuffer } from '../log-buffer.js'
 import { PayloadType } from '../protocol.js'
 
 const PairingBody = z.object({ name: z.string().max(64).optional() })
@@ -87,8 +88,8 @@ export function decodePayload(encoding: z.infer<typeof JobBody>['payload_encodin
   }
 }
 
-export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; config: Config }): Promise<void> {
-  const { db, hub, config } = opts
+export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; config: Config; logs: LogBuffer }): Promise<void> {
+  const { db, hub, config, logs } = opts
   const fontsDir = path.join(config.DATA_DIR, 'fonts')
 
   const requireAdmin = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -233,6 +234,12 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   })
 
   // ── Remote firmware updates ────────────────────────────────────────────
+
+  // Admin > Logs. `after` is the `last` of the previous poll.
+  app.get<{ Querystring: { after?: string } }>('/api/admin/logs', { preHandler: requireAdmin }, async req => {
+    const after = Number(req.query.after ?? 0)
+    return logs.since(Number.isFinite(after) && after > 0 ? after : 0)
+  })
 
   app.get('/api/admin/firmware', { preHandler: requireAdmin }, async () => ({ firmware: await listFirmware(config) }))
 

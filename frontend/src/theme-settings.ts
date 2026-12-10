@@ -1,4 +1,4 @@
-// One theme's colour editor (a sub-tab of the Settings tab): a colour
+// One theme's colour editor (a sub-tab of the Admin tab): a colour
 // dropdown per element slot and a live preview built from the real UI classes.
 
 import { btn, el, section, slider } from './dom-helpers'

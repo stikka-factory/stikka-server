@@ -29,7 +29,7 @@ function normalize(raw: Partial<StaticModeConfig>): StaticModeConfig {
 
 // config.json is served by stikka-server (see routes/api.ts) and is the same
 // for every visitor; app.* comes from the server's APP_* env vars and the
-// admin's Settings tab.
+// admin's Admin tab.
 export async function loadStaticModeConfig(): Promise<StaticModeConfig | null> {
   const url = `${import.meta.env.BASE_URL}config.json`
   try {

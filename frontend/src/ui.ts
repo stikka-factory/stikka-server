@@ -234,8 +234,9 @@ export async function initApp(
   })
 
   // ── Tab system ──
-  // Tabs an admin can hide from the Settings tab, by stable id. Label and
-  // Settings are always shown so nobody (the admin included) gets locked out.
+  // Tabs an admin can hide from the Admin tab, by stable id. Label and
+  // Admin are always shown so nobody (the admin included) gets locked out.
+  // Admin keeps the id 'settings' it had under its old name.
   const hidden = new Set(site.hiddenTabs)
   const hideableTabs = [
     { id: 'nametag', name: 'Nametag' },
@@ -257,7 +258,7 @@ export async function initApp(
     { id: 'about', name: 'About', panelId: 'tab-about' },
     { id: 'esp32-flasher', name: 'Add printer', panelId: 'tab-esp32-flasher' },
     { id: 'fonts', name: 'Fonts', panelId: 'tab-fonts' },
-    { id: 'settings', name: 'Settings', panelId: 'tab-settings' },
+    { id: 'settings', name: 'Admin', panelId: 'tab-settings' },
   ]
   const tabEnabled = (id: string): boolean => {
     if (id === 'raw-zpl') return zplRawEnabled && !hidden.has(id)
@@ -267,7 +268,7 @@ export async function initApp(
   const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
     .filter(t => tabEnabled(t.id))
     .map((t, i) => ({ name: t.name, panel: el('div', { class: 'tab-panel' + (i === 0 ? ' active' : ''), id: t.panelId }) }))
-  const rightTabNames = new Set(['Add printer', 'Fonts', 'Settings'])
+  const rightTabNames = new Set(['Add printer', 'Fonts', 'Admin'])
   const firstRightTabIndex = allTabs.findIndex(t => rightTabNames.has(t.name))
   const tabBtns: HTMLButtonElement[] = []
   const tabPanels = allTabs.map(t => t.panel)
@@ -292,7 +293,7 @@ export async function initApp(
 
   // ── Theme control ──
   const themeAttr = document.documentElement.dataset.theme
-  // Admins can hide themes and set the default (Settings tab). A visitor who
+  // Admins can hide themes and set the default (Admin tab). A visitor who
   // never chose one gets the default; one whose choice was hidden falls back.
   const allowedThemes = THEMES.filter(t => !site.hiddenThemes.includes(t))
   const fallbackTheme: Theme = isTheme(site.defaultTheme) && allowedThemes.includes(site.defaultTheme)

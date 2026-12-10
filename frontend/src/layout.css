@@ -405,7 +405,7 @@ hr { margin: 0.75rem 0 }
   .pairing-code { font-size: 1.5rem; overflow-wrap: anywhere }
   .stats-table { width: 100% }
 
-  /* Settings tab */
+  /* Admin tab */
   .settings-row { flex-wrap: wrap }
   .settings-row .settings-input { flex: 1 1 100%; min-width: 0 }
   .settings-row > .btn { flex: 1 1 auto }
@@ -508,4 +508,36 @@ hr { margin: 0.75rem 0 }
   .theme-editor-preview { position: static }
   .theme-slot-row { grid-template-columns: 1fr 1fr }
   .theme-slot-name { grid-column: 1 / -1 }
+}
+
+/* ── Admin: logs ───────────────────────────────────────────────────────────── */
+.log-list {
+  max-height: 65vh;
+  overflow-y: auto;
+  border: var(--border-width-thin) var(--border-style) var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  /* Log text is shown as written, not in the section's capitals. */
+  text-transform: none;
+  letter-spacing: normal;
+}
+.log-filter { flex: 1 1 14rem }
+.log-line {
+  display: grid;
+  grid-template-columns: max-content 3.5rem 1fr;
+  gap: 0.1rem 0.75rem;
+  padding: 0.2rem 0.5rem;
+  border-bottom: var(--border-width-thin) var(--border-style) var(--border-subtle);
+}
+.log-line:last-child { border-bottom: none }
+.log-time, .log-level { color: var(--dim); white-space: nowrap }
+.log-level { text-transform: uppercase }
+.log-msg { overflow-wrap: anywhere }
+.log-warn .log-level, .log-error .log-level, .log-error .log-msg { color: var(--accent); font-weight: 700 }
+.log-warn { background: var(--bg-subtle) }
+.log-error { background: var(--status-err-bg) }
+.log-empty { padding: 0.5rem; color: var(--dim) }
+@media (max-width: 640px) {
+  .log-line { grid-template-columns: max-content 1fr }
+  .log-msg { grid-column: 1 / -1 }
 }

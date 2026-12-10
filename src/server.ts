@@ -9,6 +9,7 @@ import type { Config } from './config.js'
 import { createDb, migrate, type Db } from './db.js'
 import { createBeaconDbSubmitter, createGeolocator, type Geolocator, type GeoSubmitter } from './geolocate.js'
 import { Hub } from './hub.js'
+import { LogBuffer } from './log-buffer.js'
 import { apiRoutes } from './routes/api.js'
 import { nodeRoutes } from './routes/node.js'
 
@@ -16,16 +17,25 @@ export interface App {
   app: FastifyInstance
   hub: Hub
   db: Db
+  logs: LogBuffer
 }
 
 export async function buildApp(
   config: Config,
   overrides: { geolocator?: Geolocator; geoSubmitter?: GeoSubmitter | null; logger?: boolean } = {},
 ): Promise<App> {
+  // Every log line goes to stdout and to the Admin > Logs buffer.
+  const logs = new LogBuffer()
+  const stream = {
+    write(line: string): void {
+      process.stdout.write(line)
+      logs.write(line)
+    },
+  }
   const app = Fastify({
     // No pid/hostname (constant inside the container) and no line per HTTP
     // request: printer events are logged by the hub, errors still are.
-    logger: (overrides.logger ?? true) ? { base: undefined } : false,
+    logger: (overrides.logger ?? true) ? { base: undefined, stream } : false,
     disableRequestLogging: true,
     // Base64 label images are well past Fastify's 1 MB default.
     bodyLimit: Math.ceil(config.MAX_JOB_BYTES * 1.4) + 64 * 1024,
@@ -48,7 +58,7 @@ export async function buildApp(
   await mkdir(fontsDir, { recursive: true })
   await app.register(fastifyStatic, { root: fontsDir, prefix: '/uploads/fonts/', decorateReply: false })
   await app.register(nodeRoutes, { db, hub, config })
-  await app.register(apiRoutes, { db, hub, config })
+  await app.register(apiRoutes, { db, hub, config, logs })
   // Registered last: the web app's catch-all must not shadow /api or /config.json.
   if (config.WEB_ROOT) {
     await app.register(fastifyStatic, { root: path.resolve(config.WEB_ROOT), prefix: '/', wildcard: true })
@@ -60,5 +70,5 @@ export async function buildApp(
     await db.end()
   })
 
-  return { app, hub, db }
+  return { app, hub, db, logs }
 }

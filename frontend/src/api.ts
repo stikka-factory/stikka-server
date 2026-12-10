@@ -43,7 +43,7 @@ let cachedPrinterEntries: ServerPrinterEntry[] = []
 const printerListeners = new Set<() => void>()
 
 // config.json is served by stikka-server itself (from its APP_* env vars and
-// the Settings tab). No dummy-printer fallback: the server knows every
+// the Admin tab). No dummy-printer fallback: the server knows every
 // enrolled printer, so an empty list really means none are enrolled.
 export async function initTransport(config: StaticModeConfig): Promise<void> {
   appInfo = config.app
@@ -51,7 +51,7 @@ export async function initTransport(config: StaticModeConfig): Promise<void> {
   const syncPrinters = () => {
     // Offline printers can't print, so the label tabs don't offer them. They
     // are renumbered because callers address printers by position in this list
-    // (the Settings and Map tabs read the full list from server-client).
+    // (the Admin and Map tabs read the full list from server-client).
     cachedPrinterEntries = getServerPrinterEntries()
       .filter(e => e.online)
       .map((e, index) => ({ ...e, printer: { ...e.printer, index } }))

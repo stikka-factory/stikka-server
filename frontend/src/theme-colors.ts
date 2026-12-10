@@ -1,6 +1,6 @@
 // Theme colours. Each theme has a set of "slots" (one per UI element, some
 // with a background and a text colour); each slot holds a colour from the
-// shared palette. The admin edits them in Settings, the server stores the
+// shared palette. The admin edits them in the Admin tab, the server stores the
 // choices per theme, and everything is applied as CSS custom properties.
 
 export interface PaletteColor { id: string; name: string; hex: string }

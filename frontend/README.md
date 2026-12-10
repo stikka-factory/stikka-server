@@ -22,7 +22,7 @@ Other tabs:
 | About | This page, plus the print statistics |
 | Add printer | Flash a board, commission it over USB (AT) and pair it |
 | Fonts | Upload fonts to use on labels |
-| Settings | Admin only, in sub-tabs: **Site** (title, visible tabs, themes, statistics, password), **Printers** (rename, delete, pin location, update firmware) and **Templates** (the Raw ZPL example and the Cable Label template) |
+| Admin | Admin only, in sub-tabs: **Site** (title, visible tabs, themes, statistics, password), **Printers** (rename, delete, pin location, update firmware), **Logs** (the last 1000 server log lines, filterable by printer and level), **Templates** (the Raw ZPL example and the Cable Label template) |
 
 ## Architecture
 
@@ -31,7 +31,7 @@ Other tabs:
 * The ESP32 dials **out** to the server over a secure WebSocket, so nothing has to be opened at the printer's site.
    1. A printer reports its status to the server. While it is connected it shows up in the printer list.
    2. Print jobs are queued on the server and offered to the printer, which downloads the payload and prints it.
-   3. A printer that stops answering is marked offline. An admin can delete offline printers in Settings > Printers.
+   3. A printer that stops answering is marked offline. An admin can delete offline printers in Admin > Printers.
 
 ### Supported boards
 
@@ -75,8 +75,8 @@ The printer now shows up in the printer lists, and its name is kept.
 
 ### Updating the printer
 
-An admin can update a connected printer remotely from **Settings > Printers**. The printer downloads the new firmware, checks it, flashes it and reconnects; running prints finish first. Printers on firmware too old to report its build need one update over USB or through the Firmware tab on the ESP32 WebUI (download firmware.bin from the Add printer tab). Pairing the same board again keeps its name and statistics.
+An admin can update a connected printer remotely from **Admin > Printers**. The printer downloads the new firmware, checks it, flashes it and reconnects; running prints finish first. Printers on firmware too old to report its build need one update over USB or through the Firmware tab on the ESP32 WebUI (download firmware.bin from the Add printer tab). Pairing the same board again keeps its name and statistics.
 
 ### Removing a printer
 
-A printer that has gone offline stays in the list of known printers. An admin can delete it in **Settings > Printers**, which also revokes its access.
+A printer that has gone offline stays in the list of known printers. An admin can delete it in **Admin > Printers**, which also revokes its access.

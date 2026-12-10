@@ -11,7 +11,7 @@ export function buildFontPicker(initial: string, onChange: (name: string) => voi
   const listEl  = el('div',  { class: 'font-picker-list hidden' })
   const root    = el('div',  { class: 'font-picker' }, labelEl, listEl)
 
-  // Recomputed on every open so fonts uploaded via the Settings tab
+  // Recomputed on every open so fonts uploaded via the Admin tab
   // (which mutate state.fonts after this picker is first built) show up
   // without needing to rebuild the whole panel.
   function getFonts(): FontInfo[] {

@@ -1,6 +1,6 @@
-// Settings tab (server mode): protected by the admin password. Lets an admin
-// pick which tabs and themes visitors see, delete printers that are no
-// longer in use, and reset the print statistics.
+// Admin tab (server mode): protected by the admin password. Lets an admin
+// pick which tabs and themes visitors see, manage printers, edit templates
+// and theme colours, read the server logs, and reset the print statistics.
 
 import { THEMES, THEME_NAMES, getThemeOverrides, setThemeOverrides, applyThemeColors, type Theme } from './theme-colors'
 import { buildThemeEditor } from './theme-settings'
@@ -13,6 +13,7 @@ import {
   saveServerSettings,
 } from './server-client'
 import { buildPrinterManagement } from './printer-management'
+import { buildLogsView } from './logs-view'
 import { btn, el, section, select, toggle } from './dom-helpers'
 import { state } from './app-state'
 import { DEFAULT_CABLE_LABEL_ZPL_TEMPLATE, DEFAULT_RAW_ZPL } from './types'
@@ -48,11 +49,12 @@ function status(): { el: HTMLElement; set: (msg: string, ok: boolean) => void } 
 
 export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings): HTMLElement {
   const root = el('div', { class: 'tab-content' })
-  // Drops the live printer-list listener of the admin view when it goes away.
-  let stopPrinters: () => void = () => {}
+  // Drops the live printer-list listener and the log polling of the admin
+  // view when it goes away.
+  let stopAdmin: () => void = () => {}
 
   function showLogin(): void {
-    stopPrinters()
+    stopAdmin()
     const msg = status()
     const input = el('input', { type: 'password', class: 'settings-input', placeholder: 'Admin password', autocomplete: 'current-password' })
     const submit = async (): Promise<void> => {
@@ -65,7 +67,7 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     }
     input.addEventListener('keydown', e => { if (e.key === 'Enter') void submit() })
     root.replaceChildren(
-      section('Settings',
+      section('Admin',
         el('p', {}, 'Enter the admin password to change the site settings.'),
         el('div', { class: 'settings-row' }, input, btn('Log in', 'btn btn-primary', () => { void submit() })),
         msg.el,
@@ -131,9 +133,13 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     })
 
     // ── Printers (remote management sub-tab) ──
-    stopPrinters()
+    stopAdmin()
     const management = buildPrinterManagement(status, fail)
-    stopPrinters = management.stop
+    const logsView = buildLogsView(status, fail)
+    stopAdmin = () => {
+      management.stop()
+      logsView.stop()
+    }
 
     // ── Templates (Raw ZPL and Cable label tabs) ──
     const templateEditor = (
@@ -233,7 +239,7 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
         subtitleInput,
       ),
       section('Visible tabs',
-        el('p', {}, 'The Label and Settings tabs are always shown.'),
+        el('p', {}, 'The Label and Admin tabs are always shown.'),
         el('div', { class: 'toggle-row' }, ...tabToggles),
       ),
       section('Themes',
@@ -266,10 +272,12 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       sessionSection,
     )
 
-    // Sub-tabs: Site (look and feel, password), Printers (remote management) and Templates.
+    // Sub-tabs: Site (look and feel, password), Printers (remote management),
+    // Logs, Templates and one per theme.
     const views: Array<{ name: string; view: HTMLElement }> = [
       { name: 'Site', view: siteView },
       { name: 'Printers', view: management.el },
+      { name: 'Logs', view: logsView.el },
       { name: 'Templates', view: templatesView },
       ...themeViews,
     ]
@@ -278,6 +286,9 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     const selectView = (i: number): void => {
       subBtns.forEach((b, j) => b.classList.toggle('active', j === i))
       body.replaceChildren(views[i].view)
+      // Poll the logs only while their sub-tab is shown.
+      if (views[i].view === logsView.el) logsView.start()
+      else logsView.stop()
     }
     root.replaceChildren(el('div', { class: 'tab-bar settings-subtabs' }, ...subBtns), body)
     selectView(0)

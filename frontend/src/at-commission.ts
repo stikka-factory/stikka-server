@@ -4,7 +4,7 @@
 // settings, pair with a pairing code this page requests itself, then check
 // the node reports "connected".
 //
-// The form and the AT dialogue are also used by Settings > Printers to edit a
+// The form and the AT dialogue are also used by Admin > Printers to edit a
 // printer that is already paired: there the form starts from the printer's
 // current values, only changed fields are sent, and pairing is skipped.
 
