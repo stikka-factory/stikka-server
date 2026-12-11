@@ -5,6 +5,7 @@
 
 import { floydSteinbergDither } from './editor'
 import { el, btn, slider, resetSlider, section } from './dom-helpers'
+import { hexOf } from './theme-colors'
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}assets/Citizen_Creator_Assets/`
 const BG_DEFAULT_PCT = 8 // near-black: the parts are drawn for a dark background
@@ -68,16 +69,33 @@ interface Placed { file: string; x: number; y: number; w: number; ar: number; ro
 interface Saved {
   parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number
   outlined?: Record<string, boolean>; blackFilled?: Record<string, boolean>; bw?: Record<string, boolean>
+  color?: Record<string, string> // palette id (PART_COLORS); unset = primary, as drawn
   line?: number; outline?: boolean
 }
 const LINE_DEFAULT = 4
 
+// Part colours: the theme palette's Primary and Additional 02-07. Primary is
+// the assets' own green, so it leaves a part as drawn.
+const PART_COLORS = ['primary', 'additional-02', 'additional-03', 'additional-04', 'additional-05', 'additional-06', 'additional-07']
+// The assets' green and its bright tint (Primary and Neutral in the palette).
+const ASSET_GREEN = /#75b5?4b/i
+const ASSET_BRIGHT = /#dfeed5/i
+// The bright tint of a colour: mixed with white the way Neutral is with Primary.
+function brighter(hex: string): string {
+  const h = hex.replace('#', '')
+  return '#' + [0, 2, 4].map(i => {
+    const c = parseInt(h.slice(i, i + 2), 16)
+    return Math.round(c + (255 - c) * 0.77).toString(16).padStart(2, '0')
+  }).join('')
+}
+
 // pad: extra SVG units added around the viewBox on every side (outline mode,
 // so lines on the edge aren't cut off).
 interface Part { img: HTMLImageElement; ar: number; vw: number; pad: number }
-// How a part's SVG is restyled. fill/line: outline mode's fill and line
-// colours; width: its line width in SVG units.
-interface PartStyle { mode: 'outline' | 'bw'; keepBlack: boolean; fill: string; line: string; width: number }
+// How a part's SVG is restyled. color: replaces the green (and its bright
+// tint with a brighter version), null = as drawn; fill/line: outline mode's
+// fill and line colours; width: its line width in SVG units.
+interface PartStyle { mode: 'outline' | 'bw' | 'color'; keepBlack: boolean; color: string | null; fill: string; line: string; width: number }
 
 const imgCache = new Map<string, Promise<Part>>()
 // Restyled versions, keyed by style + URL. Emptied when the shared colours or
@@ -98,6 +116,12 @@ function isDark(hex: string): boolean {
 // (lines) stay unfilled.
 function styleSVG(txt: string, o: PartStyle): string {
   const color = /(fill|stroke):\s*(#[0-9a-fA-F]{3,8})/g
+  if (o.color) {
+    const tint = brighter(o.color)
+    txt = txt.replace(color, (m, prop: string, hex: string) =>
+      ASSET_GREEN.test(hex) ? `${prop}: ${o.color}` : ASSET_BRIGHT.test(hex) ? `${prop}: ${tint}` : m)
+  }
+  if (o.mode === 'color') return txt
   if (o.mode === 'bw') {
     return txt.replace(color, (_m, prop: string, hex: string) => `${prop}: ${isDark(hex) ? '#000000' : '#ffffff'}`)
   }
@@ -126,7 +150,7 @@ function loadPart(cat: string, file: string, style: PartStyle | null = null): Pr
       styledCache = new Map()
       styledShared = shared
     }
-    key = `${style.mode}|${style.keepBlack}|${url}`
+    key = `${style.mode}|${style.keepBlack}|${style.color}|${url}`
     cache = styledCache
   }
   let p = cache.get(key)
@@ -149,11 +173,15 @@ function loadPart(cat: string, file: string, style: PartStyle | null = null): Pr
 // are white on a dark background, black on a light one.
 function partStyle(saved: Saved, key: string): PartStyle | null {
   const outline = Boolean(saved.outlined?.[key])
-  if (!outline && !saved.bw?.[key]) return null
+  const bw = Boolean(saved.bw?.[key])
+  const colorId = saved.color?.[key]
+  const color = colorId && colorId !== 'primary' ? hexOf(colorId) : null
+  if (!outline && !bw && !color) return null
   const gray = saved.gray ?? BG_DEFAULT_PCT
   return {
-    mode: outline ? 'outline' : 'bw',
+    mode: outline ? 'outline' : bw ? 'bw' : 'color',
     keepBlack: outline && Boolean(saved.blackFilled?.[key]),
+    color,
     fill: bgColor(gray),
     line: gray < 50 ? '#ffffff' : '#000000',
     width: +((saved.line ?? LINE_DEFAULT) / UNIT).toFixed(1),
@@ -205,6 +233,50 @@ async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: s
   }
 }
 
+// A swatch button that opens a row of colour squares (PART_COLORS). A native
+// <select> can't show colours in every browser.
+interface ColorPicker { el: HTMLElement; set: (id: string, dim: boolean) => void }
+function colorPicker(partName: string, onPick: (id: string) => void): ColorPicker {
+  const swatch = (id: string): HTMLElement => {
+    const sw = el('span', { class: 'citizen-swatch' })
+    sw.style.background = hexOf(id)
+    return sw
+  }
+  const button = el('button', { type: 'button', class: 'citizen-swatch-btn', title: `${partName}: colour`, 'aria-haspopup': 'true', 'aria-expanded': 'false' }, swatch('primary'))
+  const pop = el('div', { class: 'citizen-swatch-pop hidden', role: 'menu' })
+  const close = (): void => {
+    pop.classList.add('hidden')
+    button.setAttribute('aria-expanded', 'false')
+    document.removeEventListener('pointerdown', outside, true)
+    document.removeEventListener('keydown', onKey, true)
+  }
+  const outside = (e: Event): void => { if (!wrap.contains(e.target as Node)) close() }
+  const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') { close(); button.focus() } }
+  for (const id of PART_COLORS) {
+    const name = id === 'primary' ? 'Primary (as drawn)' : id.replace('additional-', 'Additional ')
+    const b = el('button', { type: 'button', class: 'citizen-swatch-opt', title: name, 'aria-label': name, role: 'menuitem' }, swatch(id))
+    b.addEventListener('click', () => { close(); onPick(id) })
+    pop.append(b)
+  }
+  button.addEventListener('click', () => {
+    if (!pop.classList.contains('hidden')) { close(); return }
+    pop.classList.remove('hidden')
+    button.setAttribute('aria-expanded', 'true')
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('keydown', onKey, true)
+    ;(pop.querySelector('.citizen-swatch-opt-current') as HTMLElement | null ?? pop.firstElementChild as HTMLElement | null)?.focus()
+  })
+  const wrap = el('div', { class: 'citizen-swatch-wrap' }, button, pop)
+  return {
+    el: wrap,
+    set(id, dim) {
+      button.replaceChildren(swatch(id))
+      button.classList.toggle('citizen-swatch-dim', dim)
+      ;[...pop.children].forEach((b, i) => b.classList.toggle('citizen-swatch-opt-current', PART_COLORS[i] === id))
+    },
+  }
+}
+
 // `onSendToLabel` receives the finished face as a PNG data URL.
 export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLElement {
   const saved: Saved = { parts: {}, order: [], active: null }
@@ -247,8 +319,10 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) saved.order = d.order
       saved.active = d.active && saved.parts[d.active] ? d.active : null
       if (typeof d.gray === 'number') saved.gray = d.gray
-      saved.outlined = {}; saved.blackFilled = {}; saved.bw = {}
+      saved.outlined = {}; saved.blackFilled = {}; saved.bw = {}; saved.color = {}
       for (const c of CATS) {
+        const col = d.color?.[c.key]
+        if (col && col !== 'primary' && PART_COLORS.includes(col)) saved.color[c.key] = col
         if (d.outlined?.[c.key] === true || d.outline === true) saved.outlined[c.key] = true
         if (d.blackFilled?.[c.key] === true) saved.blackFilled[c.key] = true
         if (d.bw?.[c.key] === true && !saved.outlined[c.key]) saved.bw[c.key] = true
@@ -277,6 +351,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   // Per-part drawing options (see Saved): outline, black filled, black and white.
   type Opt = 'outlined' | 'blackFilled' | 'bw'
   const optInputs = new Map<string, Record<Opt, HTMLInputElement>>()
+  const colorPickers = new Map<string, ColorPicker>()
   const setOpt = (key: string, opt: Opt, on: boolean): void => {
     const m = { ...saved[opt] }
     if (on) m[key] = true
@@ -287,6 +362,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   function buildPickers(): void {
     partsBox.innerHTML = ''
     partsBox.append(el('div', { class: 'select-row citizen-row citizen-parts-head' }, el('span'), el('span'),
+      el('span', { title: 'Colour of the green parts' }, 'Colour'),
       el('span', { title: 'Outlines only' }, 'Outline'),
       el('span', { title: 'With Outline: black shapes stay filled' }, 'Black'),
       el('span', { title: 'Black stays black, every other colour turns white' }, 'B/W')))
@@ -330,7 +406,15 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
         bw: box('bw', 'Black and white'),
       }
       optInputs.set(c.key, opts)
-      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel, opts.outlined, opts.blackFilled, opts.bw)
+      const picker = colorPicker(c.label, id => {
+        const m = { ...saved.color }
+        if (id === 'primary') delete m[c.key]
+        else m[c.key] = id
+        saved.color = m
+        syncOutline(); persist(); void repaint()
+      })
+      colorPickers.set(c.key, picker)
+      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel, picker.el, opts.outlined, opts.blackFilled, opts.bw)
       partSelects.set(c.key, sel)
       partRows.set(c.key, row)
       partsBox.append(row)
@@ -578,6 +662,8 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       inputs.outlined.checked = Boolean(saved.outlined?.[key])
       inputs.blackFilled.checked = Boolean(saved.outlined?.[key] && saved.blackFilled?.[key])
       inputs.bw.checked = Boolean(saved.bw?.[key])
+      // Outline and B/W don't show the colour: dim the picker then.
+      colorPickers.get(key)?.set(saved.color?.[key] ?? 'primary', Boolean(saved.outlined?.[key] || saved.bw?.[key]))
     }
     lineRow.classList.toggle('hidden', !Object.values(saved.outlined ?? {}).some(Boolean))
     resetSlider(lineRow, saved.line ?? LINE_DEFAULT)

@@ -459,16 +459,27 @@ hr { margin: 0.75rem 0 }
 .citizen-row { display: grid; grid-template-columns: 110px 1fr 52px; align-items: center; gap: 0.5rem }
 .citizen-row > select, .citizen-row-wide { grid-column: 2 / -1; min-width: 0; width: 100% }
 .citizen-row > input[type=checkbox] { justify-self: start; grid-column: 2 }
-/* Parts list: name, dropdown, then the per-part Outline / Black / B/W checkboxes. */
+/* Parts list: name, dropdown, then the per-part Colour picker and Outline / Black / B/W checkboxes. */
 .controls-col .citizen-part-row,
-.controls-col .citizen-parts-head { grid-template-columns: 110px minmax(0, 1fr) repeat(3, 2.4rem); gap: 0.35rem }
+.controls-col .citizen-parts-head { grid-template-columns: 110px minmax(0, 1fr) repeat(4, 2.4rem); gap: 0.35rem }
 .controls-col .citizen-part-row > select { grid-column: 2 }
 .citizen-part-row > input[type=checkbox] { grid-column: auto; justify-self: center }
 .citizen-parts-head > span { justify-self: center; font-size: 0.65rem; opacity: 0.7 }
 @media (max-width: 600px) {
   .controls-col .citizen-part-row,
-  .controls-col .citizen-parts-head { grid-template-columns: 84px minmax(0, 1fr) repeat(3, 2.2rem) }
+  .controls-col .citizen-parts-head { grid-template-columns: 84px minmax(0, 1fr) repeat(4, 2.2rem) }
 }
+.citizen-swatch-wrap { position: relative; justify-self: center }
+.citizen-swatch-btn { display: flex; padding: 2px; border: 1px solid currentColor; border-radius: 3px; background: transparent; cursor: pointer }
+.citizen-swatch-dim { opacity: 0.4 }
+.citizen-swatch { display: block; width: 1.1rem; height: 1.1rem; border-radius: 2px }
+.citizen-swatch-pop {
+  position: absolute; z-index: 20; right: 0; top: calc(100% + 4px);
+  display: flex; gap: 4px; padding: 4px;
+  background: var(--bg-elements, #fff); border: 1px solid currentColor; border-radius: 4px;
+}
+.citizen-swatch-opt { display: flex; padding: 2px; border: 2px solid transparent; border-radius: 3px; background: transparent; cursor: pointer }
+.citizen-swatch-opt-current { border-color: currentColor }
 .citizen-layer-btns { display: flex; gap: 0.35rem }
 .citizen-layer-btns > .btn { flex: 1 1 0; padding-left: 0.2rem; padding-right: 0.2rem }
 .citizen-part-row label { cursor: pointer }
