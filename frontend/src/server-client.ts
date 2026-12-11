@@ -27,6 +27,7 @@ interface ServerPrinter {
   firmware?: string | null
   firmware_env?: string | null
   update?: FirmwareUpdateState | null
+  zpl_template?: string | null
 }
 
 // Last remote firmware update of a printer.
@@ -105,6 +106,7 @@ function toPrinterInfo(p: ServerPrinter, index: number): PrinterInfo {
     name: p.name,
     serial: '',
     details: p.details ?? '',
+    zplTemplate: p.zpl_template ?? undefined,
     type: p.printer?.protocol ?? 'zpl',
     dpi: num(p.printer?.dpi, 203),
     label: {
@@ -356,7 +358,6 @@ export interface ServerSettings {
   subtitle?: string
   // null = back to the default
   zpl_example?: string | null
-  cable_label_zpl_template?: string | null
 }
 
 export async function saveServerSettings(settings: ServerSettings): Promise<void> {
@@ -390,6 +391,11 @@ export async function setServerPrinterLocation(nodeId: string, pos: { lat: numbe
 }
 
 // Sizes in mm, length 0 = endless. The printer must be online.
+// null or blank = back to the site's default template.
+export async function setServerPrinterZplTemplate(nodeId: string, template: string | null): Promise<void> {
+  await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}/zpl-template`, { method: 'PUT', body: JSON.stringify({ template }) })
+}
+
 export async function setServerPrinterLabel(nodeId: string, width: number, length: number): Promise<void> {
   await adminRequest(`/api/printers/${encodeURIComponent(nodeId)}/label`, { method: 'PUT', body: JSON.stringify({ width, length }) })
 }

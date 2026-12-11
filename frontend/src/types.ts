@@ -1,18 +1,14 @@
 // Shared TypeScript interfaces for Gostikka
 
 export const DEFAULT_RAW_ZPL = '^XA\n^CFA,30\n^FO50,20\n^FDHello ZPL^FS\n^XZ'
-export const DEFAULT_CABLE_LABEL_ZPL_TEMPLATE = '^XA\n^FO35,365^AAB,30^FD$input1$^FS\n^FO75,365^AAB,30^FD$input2$^FS\n\n^FO120,365^AAR,30^FD$input1$^FS\n^FO160,365^AAR,30^FD$input2$^FS\n^XZ'
 
 export interface AppInfo {
   name: string
   subtitle: string
   zplExample: string
   zplRawEnabled: boolean
-  cableLabelEnabled: boolean
-  cableLabelZPLTemplate?: string
   // What "reset" in the Admin tab goes back to (server mode only).
   zplExampleDefault?: string
-  cableLabelZPLTemplateDefault?: string
   textOverlayEnabled: boolean
   // Site-wide choices an admin makes in the Admin tab (server mode only).
   hiddenTabs?: string[]
@@ -43,6 +39,9 @@ export interface PrinterInfo {
   serial: string
   // Free text the node reports (AT+details), shown next to the name.
   details: string
+  // The ZPL tab's template for this printer, set in Admin > Printers.
+  // Unset = the site's default (AppState.rawZPL).
+  zplTemplate?: string
   type: string
   dpi: number
   label: {
@@ -173,11 +172,8 @@ export interface AppState {
   barcodeLabel: boolean
   barcodeCanvas: HTMLCanvasElement | null
 
-  // Raw ZPL
+  // Default ZPL template: the ZPL tab's template for printers without their own
   rawZPL: string
-
-  // Cable Label ZPL template
-  cableLabelZPLTemplate: string
 }
 
 export function defaultState(): AppState {
@@ -215,6 +211,5 @@ export function defaultState(): AppState {
     barcodeCanvas: null,
 
     rawZPL: DEFAULT_RAW_ZPL,
-    cableLabelZPLTemplate: DEFAULT_CABLE_LABEL_ZPL_TEMPLATE,
   }
 }

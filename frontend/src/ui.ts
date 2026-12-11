@@ -18,7 +18,6 @@ import { buildWebcamDialog } from './webcam-dialog'
 import { buildTextOverlaySection } from './text-overlay'
 import { buildBarcodeControls } from './barcode-controls'
 import { buildZPLTab } from './zpl-tab'
-import { buildCableLabelTab } from './cable-label-tab'
 import { buildESP32FlasherTab } from './esp32-flasher-tab'
 import { buildFontsTab } from './fonts-tab'
 import { buildAboutTab } from './about-tab'
@@ -47,7 +46,6 @@ export async function initApp(
   appName = 'Gostikka',
   appSubtitle = '',
   zplRawEnabled = true,
-  cableLabelEnabled = false,
   textOverlayEnabled = true,
   site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null, title: appName, subtitle: appSubtitle },
 ): Promise<void> {
@@ -241,8 +239,7 @@ export async function initApp(
   const hideableTabs = [
     { id: 'nametag', name: 'Nametag' },
     { id: 'citizen', name: '40c3 Citizen' },
-    ...(zplRawEnabled ? [{ id: 'raw-zpl', name: 'Raw ZPL' }] : []),
-    ...(cableLabelEnabled ? [{ id: 'cable-label', name: 'Cable Label' }] : []),
+    ...(zplRawEnabled ? [{ id: 'raw-zpl', name: 'ZPL' }] : []),
     { id: 'map', name: 'Map' },
     { id: 'about', name: 'About' },
     { id: 'esp32-flasher', name: 'Add printer' },
@@ -252,8 +249,7 @@ export async function initApp(
     { id: 'label', name: 'Label', panelId: 'tab-label' },
     { id: 'nametag', name: 'Nametag', panelId: 'tab-nametag' },
     { id: 'citizen', name: '40c3 Citizen', panelId: 'tab-citizen' },
-    { id: 'raw-zpl', name: 'Raw ZPL', panelId: 'tab-zpl' },
-    { id: 'cable-label', name: 'Cable Label', panelId: 'tab-cable' },
+    { id: 'raw-zpl', name: 'ZPL', panelId: 'tab-zpl' },
     { id: 'map', name: 'Map', panelId: 'tab-map' },
     { id: 'about', name: 'About', panelId: 'tab-about' },
     { id: 'esp32-flasher', name: 'Add printer', panelId: 'tab-esp32-flasher' },
@@ -262,7 +258,6 @@ export async function initApp(
   ]
   const tabEnabled = (id: string): boolean => {
     if (id === 'raw-zpl') return zplRawEnabled && !hidden.has(id)
-    if (id === 'cable-label') return cableLabelEnabled && !hidden.has(id)
     return id === 'label' || id === 'settings' || !hidden.has(id)
   }
   const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
@@ -351,7 +346,6 @@ export async function initApp(
     tabBtns[0].click()
   }))
   getPanel('tab-zpl')?.append(buildZPLTab())
-  getPanel('tab-cable')?.append(buildCableLabelTab())
   getPanel('tab-esp32-flasher')?.append(buildESP32FlasherTab())
   const mapPanel = getPanel('tab-map')
   if (mapPanel) {

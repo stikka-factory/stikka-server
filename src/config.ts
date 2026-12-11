@@ -42,8 +42,6 @@ const Env = z.object({
   APP_SUBTITLE: z.string().optional(),
   APP_ZPL_EXAMPLE: z.string().optional(),
   APP_ZPL_RAW_ENABLED: boolFlag,
-  APP_CABLE_LABEL_ENABLED: boolFlag,
-  APP_CABLE_LABEL_ZPL_TEMPLATE: z.string().optional(),
   APP_TEXT_OVERLAY_ENABLED: boolFlag,
 })
 

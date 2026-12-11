@@ -31,7 +31,6 @@ async function main(): Promise<void> {
   let appName = 'Gostikka'
   let appSubtitle = ''
   let zplRawEnabled = true
-  let cableLabelEnabled = false
   let textOverlayEnabled = true
   let site: SiteSettings = { hiddenTabs: [], hiddenThemes: [], defaultTheme: null, title: appName, subtitle: '' }
 
@@ -40,12 +39,10 @@ async function main(): Promise<void> {
     appName = info.name
     appSubtitle = info.subtitle
     zplRawEnabled = info.zplRawEnabled
-    cableLabelEnabled = info.cableLabelEnabled
     textOverlayEnabled = info.textOverlayEnabled
-    site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null, title: info.name, subtitle: info.subtitle, zplExampleDefault: info.zplExampleDefault, cableLabelTemplateDefault: info.cableLabelZPLTemplateDefault }
+    site = { hiddenTabs: info.hiddenTabs ?? [], hiddenThemes: info.hiddenThemes ?? [], defaultTheme: info.defaultTheme ?? null, title: info.name, subtitle: info.subtitle, zplExampleDefault: info.zplExampleDefault }
     setThemeOverrides(info.themeColors)
     if (info.zplExample) state.rawZPL = info.zplExample
-    if (info.cableLabelZPLTemplate) state.cableLabelZPLTemplate = info.cableLabelZPLTemplate
     state.printers = printers
     const customFonts = loadCustomFonts()
     state.fonts = [...fonts.filter(f => !customFonts.some(c => c.name === f.name)), ...customFonts]
@@ -62,7 +59,6 @@ async function main(): Promise<void> {
     appName,
     appSubtitle,
     zplRawEnabled,
-    cableLabelEnabled,
     textOverlayEnabled,
     site,
   )

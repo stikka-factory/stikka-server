@@ -22,6 +22,7 @@ const RenameBody = z.object({ name: z.string() })
 // env: only needed for a node that predates firmware_env in its hello.
 const FirmwareBody = z.object({ env: z.string().max(64).optional() })
 const LabelBody = z.object({ width: z.number().int().min(1).max(300), length: z.number().int().min(0).max(2000) })
+const ZplTemplateBody = z.object({ template: z.string().max(4000).nullable() })
 const LocationBody = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
 
 // Same payload shapes the frontend's MQTT path produces today
@@ -50,9 +51,9 @@ const SettingsBody = z
     // Header text. Omitted = leave as is, null = back to the APP_* env value.
     title: z.string().trim().min(1).max(60).nullable().optional(),
     subtitle: z.string().trim().max(120).nullable().optional(),
-    // ZPL templates. Omitted = leave as is, null (or empty) = back to the default.
+    // Default ZPL template (printers without their own). Omitted = leave as is,
+    // null (or empty) = back to APP_ZPL_EXAMPLE or the built-in one.
     zpl_example: z.string().max(4000).nullable().optional(),
-    cable_label_zpl_template: z.string().max(4000).nullable().optional(),
     // Colour choices per theme and slot (palette colour ids). Omitted = leave as is.
     theme_colors: z.record(Slug, z.record(SlotKeyName, Slug).refine(r => Object.keys(r).length <= 60)).refine(r => Object.keys(r).length <= 50).optional(),
   })
@@ -66,7 +67,6 @@ interface SettingsRow {
   title: string | null
   subtitle: string | null
   zpl_example: string | null
-  cable_label_zpl_template: string | null
   theme_colors: Record<string, Record<string, string>>
 }
 
@@ -104,8 +104,8 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
   app.get('/api/health', async () => ({ ok: true }))
 
   const loadSettings = async (): Promise<SettingsRow> => {
-    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle, zpl_example, cable_label_zpl_template, theme_colors from app_settings where id = 1')
-    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null, zpl_example: null, cable_label_zpl_template: null, theme_colors: {} }
+    const { rows } = await db.query<SettingsRow>('select hidden_tabs, hidden_themes, default_theme, title, subtitle, zpl_example, theme_colors from app_settings where id = 1')
+    return rows[0] ?? { hidden_tabs: [], hidden_themes: [], default_theme: null, title: null, subtitle: null, zpl_example: null, theme_colors: {} }
   }
 
   // The web app reads its settings from /config.json. Served from env here
@@ -118,9 +118,6 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
       zplExample: settings.zpl_example ?? config.APP_ZPL_EXAMPLE,
       zplExampleDefault: config.APP_ZPL_EXAMPLE,
       zplRawEnabled: config.APP_ZPL_RAW_ENABLED,
-      cableLabelEnabled: config.APP_CABLE_LABEL_ENABLED,
-      cableLabelZPLTemplate: settings.cable_label_zpl_template ?? config.APP_CABLE_LABEL_ZPL_TEMPLATE,
-      cableLabelZPLTemplateDefault: config.APP_CABLE_LABEL_ZPL_TEMPLATE,
       textOverlayEnabled: config.APP_TEXT_OVERLAY_ENABLED,
       hiddenTabs: settings.hidden_tabs,
       hiddenThemes: settings.hidden_themes,
@@ -153,12 +150,11 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
     // An empty template means "default" too.
     const template = (v: string | null | undefined, prev: string | null): string | null => (v === undefined ? prev : v?.trim() ? v : null)
     await db.query(
-      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, zpl_example = $6, cable_label_zpl_template = $7, theme_colors = $8, updated_at = now() where id = 1',
+      'update app_settings set hidden_tabs = $1, hidden_themes = $2, default_theme = $3, title = $4, subtitle = $5, zpl_example = $6, theme_colors = $7, updated_at = now() where id = 1',
       [body.data.hidden_tabs, body.data.hidden_themes, body.data.default_theme,
         keep(body.data.title, old.title),
         keep(body.data.subtitle, old.subtitle),
         template(body.data.zpl_example, old.zpl_example),
-        template(body.data.cable_label_zpl_template, old.cable_label_zpl_template),
         JSON.stringify(keep(body.data.theme_colors, old.theme_colors))],
     )
     return loadSettings()
@@ -217,6 +213,15 @@ export async function apiRoutes(app: FastifyInstance, opts: { db: Db; hub: Hub; 
       return reply.code(409).send({ error: 'offline', message: 'The printer is offline; the label size is set on the printer itself.' })
     }
     return reply.code(202).send({ ok: true })
+  })
+
+  // An empty or blank template clears it (back to the site's default).
+  app.put<{ Params: { id: string } }>('/api/printers/:id/zpl-template', { preHandler: requireAdmin }, async (req, reply) => {
+    const body = ZplTemplateBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' })
+    const template = body.data.template?.trim() ? body.data.template : null
+    if (!(await hub.setZplTemplate(req.params.id, template))) return reply.code(404).send({ error: 'not_found' })
+    return hub.getPrinter(req.params.id)
   })
 
   app.put<{ Params: { id: string } }>('/api/printers/:id/location', { preHandler: requireAdmin }, async (req, reply) => {
