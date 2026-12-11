@@ -23,6 +23,8 @@ Other tabs:
 | Fonts | Upload fonts to use on labels |
 | Admin | Admin only, in sub-tabs: **Site** (title, visible tabs, themes, statistics, password), **Printers** (rename, delete, pin location, ZPL template, update firmware), **Logs** (the last 1000 server log lines, filterable by printer and level), **Templates** (the default ZPL template) |
 
+Each tab has a link: `#nametag`, `#citizen`, `#zpl`, `#map`, `#about`, `#add-printer`, `#fonts`, `#admin` (e.g. `https://stikka.party/#citizen`). The address bar follows the open tab, so it can be copied from there. Any other `#name` preselects the printer with that name.
+
 ## Architecture
 
 * One central server hosts this web app and keeps the settings, known printers, fonts and statistics in a database.

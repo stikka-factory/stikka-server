@@ -38,6 +38,19 @@ function slugify(name: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
+// ── Tab links ────────────────────────────────────────────────────────────────
+// `#<name>` in the URL opens that tab, e.g. https://stikka.party/#citizen.
+// Tab id -> name in the URL (ids not listed use their id).
+const TAB_URL_NAMES: Record<string, string> = { 'raw-zpl': 'zpl', 'esp32-flasher': 'add-printer', settings: 'admin' }
+const tabURLName = (id: string): string => TAB_URL_NAMES[id] ?? id
+// The tab id a URL hash names, if any (its URL name or its id).
+function tabIdFromHash(hash: string, ids: string[]): string | null {
+  let h = hash.replace(/^#/, '')
+  try { h = decodeURIComponent(h) } catch { /* keep as is */ }
+  h = h.toLowerCase()
+  return ids.find(id => tabURLName(id) === h || id === h) ?? null
+}
+
 // ── Main app builder ─────────────────────────────────────────────────────────
 
 export async function initApp(
@@ -98,9 +111,11 @@ export async function initApp(
   // doesn't keep overriding a later manual selection. Matching is done on
   // slugified names (lowercase, `-` instead of any special/space char), so
   // e.g. `#my-printer-1` matches a printer literally named "My Printer #1".
+  // A tab's name (#citizen, see TAB_URL_NAMES) opens that tab instead.
   const rawHashSlug = window.location.hash.slice(1)
   let pendingPrinterSlug: string | null = null
-  if (rawHashSlug) {
+  const ALL_TAB_IDS = ['label', 'nametag', 'citizen', 'raw-zpl', 'map', 'about', 'esp32-flasher', 'fonts', 'settings']
+  if (rawHashSlug && !tabIdFromHash(rawHashSlug, ALL_TAB_IDS)) {
     try { pendingPrinterSlug = slugify(decodeURIComponent(rawHashSlug)) }
     catch { pendingPrinterSlug = slugify(rawHashSlug) }
   }
@@ -260,15 +275,15 @@ export async function initApp(
     if (id === 'raw-zpl') return zplRawEnabled && !hidden.has(id)
     return id === 'label' || id === 'settings' || !hidden.has(id)
   }
-  const allTabs: Array<{ name: string; panel: HTMLElement }> = tabDefs
+  const allTabs: Array<{ id: string; name: string; panel: HTMLElement }> = tabDefs
     .filter(t => tabEnabled(t.id))
-    .map((t, i) => ({ name: t.name, panel: el('div', { class: 'tab-panel' + (i === 0 ? ' active' : ''), id: t.panelId }) }))
+    .map((t, i) => ({ id: t.id, name: t.name, panel: el('div', { class: 'tab-panel' + (i === 0 ? ' active' : ''), id: t.panelId }) }))
   const rightTabNames = new Set(['Add printer', 'Fonts', 'Admin'])
   const firstRightTabIndex = allTabs.findIndex(t => rightTabNames.has(t.name))
   const tabBtns: HTMLButtonElement[] = []
   const tabPanels = allTabs.map(t => t.panel)
 
-  allTabs.forEach(({ name }, i) => {
+  allTabs.forEach(({ id, name }, i) => {
     const isRightGroup = rightTabNames.has(name)
     const isRightStart = i === firstRightTabIndex
     const b = el('button', {
@@ -282,9 +297,20 @@ export async function initApp(
       tabPanels.forEach(tp => tp.classList.remove('active'))
       b.classList.add('active')
       tabPanels[i].classList.add('active')
+      // Keep the address bar on this tab, so it can be copied as a link. The
+      // first tab is the plain URL. replaceState: no history entry per click.
+      const hash = i === 0 ? '' : `#${tabURLName(id)}`
+      if (window.location.hash !== hash) history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`)
     })
     tabBtns.push(b)
   })
+  // Opens the tab the URL names (on load, and when the hash is edited).
+  const openTabFromHash = (): void => {
+    const id = tabIdFromHash(window.location.hash, allTabs.map(t => t.id))
+    const b = id ? tabBtns[allTabs.findIndex(t => t.id === id)] : undefined
+    if (b && b.style.display !== 'none') b.click() // the Map tab hides while no printer has a location
+  }
+  window.addEventListener('hashchange', openTabFromHash)
 
   // ── Theme control ──
   const themeAttr = document.documentElement.dataset.theme
@@ -390,4 +416,6 @@ export async function initApp(
 
   // Initial preview
   schedulePreview()
+  // After the Map tab has decided whether it's shown.
+  openTabFromHash()
 }
