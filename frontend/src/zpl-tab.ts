@@ -1,6 +1,7 @@
 import * as api from './api'
 import { state } from './app-state'
 import { el, btn, section } from './dom-helpers'
+import { followPrinterLink } from './printer-link'
 import type { PrinterInfo } from './types'
 
 // The ZPL tab. The template starts as the selected printer's own (Admin >
@@ -102,7 +103,16 @@ export function buildZPLTab(): HTMLElement {
   const save = (): void => persist(saved)
 
   let zplPrinters = state.printers.filter(p => isZplCompatible(p.type))
-  let selectedZPLIndex = zplPrinters.length > 0 ? zplPrinters[0].index : -1
+  // `#<slug>` picks the printer here too, if it speaks ZPL (see printer-link.ts).
+  const printerLink = followPrinterLink(() => {
+    const linked = printerLink.take(zplPrinters)
+    if (!linked) return
+    selectedZPLIndex = linked.index
+    renderPrinterOptions()
+    showTemplateFor(true)
+    schedulePreview()
+  })
+  let selectedZPLIndex = (printerLink.take(zplPrinters) ?? zplPrinters[0])?.index ?? -1
   const selected = (): PrinterInfo | undefined => zplPrinters.find(p => p.index === selectedZPLIndex)
   const keyOf = (p: PrinterInfo | undefined): string => p ? (p.nodeId ?? p.name) : ''
   const baseTemplate = (p: PrinterInfo | undefined): string => p?.zplTemplate ?? state.rawZPL
@@ -362,7 +372,7 @@ export function buildZPLTab(): HTMLElement {
   const unsubscribe = api.subscribePrinters((printers) => {
     const selectedKey = keyOf(selected())
     zplPrinters = printers.filter(p => isZplCompatible(p.type))
-    const next = zplPrinters.find(p => keyOf(p) === selectedKey)
+    const next = printerLink.take(zplPrinters) ?? zplPrinters.find(p => keyOf(p) === selectedKey)
     selectedZPLIndex = next ? next.index : (zplPrinters[0]?.index ?? -1)
     renderPrinterOptions()
     showTemplateFor(false)

@@ -7,6 +7,7 @@ import { state } from './app-state'
 import { loadFont } from './editor'
 import type { PrinterInfo } from './types'
 import { el, btn, select, section } from './dom-helpers'
+import { followPrinterLink } from './printer-link'
 
 const DISPLAY_FONT = "jersey10, 'Hack', sans-serif"
 
@@ -111,7 +112,15 @@ export async function renderNametag(printer: PrinterInfo, o: NametagOptions): Pr
 
 export function buildNametagTab(): HTMLElement {
   let printers = state.printers
-  let selectedIndex = printers[0]?.index ?? -1
+  // `#<slug>` picks the printer here too (see printer-link.ts).
+  const printerLink = followPrinterLink(() => {
+    const linked = printerLink.take(printers)
+    if (!linked) return
+    selectedIndex = linked.index
+    renderPrinterOptions()
+    schedulePreview()
+  })
+  let selectedIndex = (printerLink.take(printers) ?? printers[0])?.index ?? -1
 
   // ── Printer picker ──
   const printerSel = el('select', { class: 'printer-select' })
@@ -137,7 +146,7 @@ export function buildNametagTab(): HTMLElement {
   const unsubscribe = api.subscribePrinters(next => {
     const currentName = printers.find(p => p.index === selectedIndex)?.name ?? ''
     printers = next
-    selectedIndex = (next.find(p => p.name === currentName) ?? next[0])?.index ?? -1
+    selectedIndex = (printerLink.take(next) ?? next.find(p => p.name === currentName) ?? next[0])?.index ?? -1
     renderPrinterOptions()
     schedulePreview()
   })
