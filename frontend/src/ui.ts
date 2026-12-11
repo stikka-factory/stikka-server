@@ -165,6 +165,29 @@ export async function initApp(
     printerStateEl.classList.remove('hidden')
   }
 
+  // Takes a new printer list, keeping the selection on the same printer by
+  // name, or moving it to the printer the URL names once that one is online.
+  function applyPrinterList(printers: PrinterInfo[], currentName: string): void {
+    state.printers = printers
+    if (!printers.length) {
+      state.selectedPrinterIndex = -1
+      return
+    }
+    const urlMatch = pendingPrinterSlug
+      ? printers.findIndex(p => slugify(p.name) === pendingPrinterSlug)
+      : -1
+    if (urlMatch >= 0) {
+      state.selectedPrinterIndex = urlMatch
+      pendingPrinterSlug = null
+    } else {
+      const match = printers.findIndex(p => p.name === currentName)
+      state.selectedPrinterIndex = match >= 0 ? match : 0
+    }
+  }
+
+  // The first snapshot is usually in before the UI is built: match the URL
+  // against it now, not only on the next printer.updated event.
+  applyPrinterList(state.printers, state.printers[state.selectedPrinterIndex]?.name ?? '')
   renderPrinterOptions()
 
   printerSel.addEventListener('change', () => {
@@ -174,24 +197,7 @@ export async function initApp(
   })
 
   const printerSubscription = api.subscribePrinters((printers) => {
-    const currentName = state.printers[state.selectedPrinterIndex]?.name ?? ''
-    state.printers = printers
-
-    if (!printers.length) {
-      state.selectedPrinterIndex = -1
-    } else {
-      const urlMatch = pendingPrinterSlug
-        ? printers.findIndex(p => slugify(p.name) === pendingPrinterSlug)
-        : -1
-      if (urlMatch >= 0) {
-        state.selectedPrinterIndex = urlMatch
-        pendingPrinterSlug = null
-      } else {
-        const match = printers.findIndex(p => p.name === currentName)
-        state.selectedPrinterIndex = match >= 0 ? match : 0
-      }
-    }
-
+    applyPrinterList(printers, state.printers[state.selectedPrinterIndex]?.name ?? '')
     renderPrinterOptions()
     updatePrinterStateHint()
     schedulePreview()
