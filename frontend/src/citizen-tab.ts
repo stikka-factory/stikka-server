@@ -481,7 +481,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
         bgRow,
         el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · pinch to scale · twist two fingers to rotate · arrow keys nudge · Delete removes it.'),
       ),
-      el('div', { class: 'controls-col controls-col-single' },
+      el('div', { class: 'controls-col controls-col-pair' },
         section('Parts', partsBox, el('div', { class: 'btn-row' }, randomBtn, clearBtn)),
         section('Selected part', controlsBox),
       ),

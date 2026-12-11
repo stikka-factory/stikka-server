@@ -210,7 +210,7 @@ export function buildZPLTab(): HTMLElement {
   }
 
   // ── CSV (serial print) ──
-  const csvArea = el('textarea', { class: 'zpl-textarea', rows: 6, placeholder: 'Optional, for serial prints: one label per row.\nName,Serial\nAlice,0001\nBob,0002' }) as HTMLTextAreaElement
+  const csvArea = el('textarea', { class: 'zpl-textarea', placeholder: 'Optional, for serial prints: one label per row.\nName,Serial\nAlice,0001\nBob,0002' }) as HTMLTextAreaElement
   csvArea.spellcheck = false
   csvArea.value = saved.csv
   const fileInput = el('input', { type: 'file', accept: '.csv,.tsv,.txt,text/csv,text/plain' }) as HTMLInputElement
@@ -232,7 +232,7 @@ export function buildZPLTab(): HTMLElement {
   }
 
   // ── Mode: one label from the fields, or one per CSV row ──
-  const previewTitle = el('span')
+  const previewTitle = el('small', { class: 'zpl-info' })
   function updateMode(): void {
     const { headers, rows } = parsed()
     const serial = rows.length > 0
@@ -386,11 +386,17 @@ export function buildZPLTab(): HTMLElement {
       stopBtn,
     ),
     statusEl,
-    fieldsSection,
-    section('CSV (serial print)', csvArea, el('div', { class: 'zpl-row' }, loadBtn, clearBtn, fileInput, csvInfo)),
-    el('div', { class: 'zpl-editor-grid' },
-      section('Template', templateArea, el('div', { class: 'zpl-row' }, resetTemplateBtn, templateInfo)),
-      section('Preview', previewTitle, previewWrap),
+    el('hr', {}),
+    // Same shape as the other tabs: preview | controls, with template and data side by side.
+    el('div', { class: 'main-grid' },
+      el('div', { class: 'preview-col' }, previewWrap, previewTitle),
+      el('div', { class: 'controls-col controls-col-single' },
+        fieldsSection,
+        el('div', { class: 'zpl-editor-grid' },
+          section('Template', templateArea, el('div', { class: 'zpl-row' }, resetTemplateBtn, templateInfo)),
+          section('Data (CSV, one label per row)', csvArea, el('div', { class: 'zpl-row' }, loadBtn, clearBtn, fileInput, csvInfo)),
+        ),
+      ),
     ),
   )
 }
