@@ -362,7 +362,7 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   function buildPickers(): void {
     partsBox.innerHTML = ''
     partsBox.append(el('div', { class: 'select-row citizen-row citizen-parts-head' }, el('span'), el('span'),
-      el('span', { title: 'Colour of the green parts' }, 'Colour'),
+      el('span'), // the colour swatches need no heading
       el('span', { title: 'Outlines only' }, 'Outline'),
       el('span', { title: 'With Outline: black shapes stay filled' }, 'Black'),
       el('span', { title: 'Black stays black, every other colour turns white' }, 'B/W')))
