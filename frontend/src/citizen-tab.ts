@@ -59,10 +59,14 @@ function buildCategories(index: Record<string, string[]>): void {
 // x, y: centre as a fraction of the canvas; w: width as a fraction of the canvas;
 // ar: the SVG's height/width.
 interface Placed { file: string; x: number; y: number; w: number; ar: number; rot: number; flip: boolean }
-// outline: draw every shape as a line only (filled with the background, so
-// upper parts still cover lower ones). line: its width in canvas px at a
-// part's natural size.
-interface Saved { parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number; outline?: boolean; line?: number }
+// outlined: categories drawn as lines only (every shape filled with the
+// background, so upper parts still cover lower ones); kept per category, so
+// it survives swapping the part. line: the lines' width in canvas px at a
+// part's natural size. outline: the earlier all-parts switch, read once.
+interface Saved {
+  parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number
+  outlined?: Record<string, boolean>; line?: number; outline?: boolean
+}
 const LINE_DEFAULT = 4
 
 // pad: extra SVG units added around the viewBox on every side (outline mode,
@@ -121,8 +125,7 @@ function loadPart(cat: string, file: string, outline: OutlineStyle | null = null
 }
 
 // Outline mode: lines in white on a dark background, black on a light one.
-function outlineStyle(saved: Saved): OutlineStyle | null {
-  if (!saved.outline) return null
+function outlineStyle(saved: Saved): OutlineStyle {
   const gray = saved.gray ?? BG_DEFAULT_PCT
   return { fill: bgColor(gray), line: gray < 50 ? '#ffffff' : '#000000', width: +((saved.line ?? LINE_DEFAULT) / UNIT).toFixed(1) }
 }
@@ -149,7 +152,7 @@ async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: s
   for (const key of saved.order) {
     const p = saved.parts[key]
     if (!p) continue
-    const { img, vw, pad } = await loadPart(key, p.file, outline)
+    const { img, vw, pad } = await loadPart(key, p.file, saved.outlined?.[key] ? outline : null)
     const w = p.w * SIZE
     const padPx = (pad * w) / vw // the outline version's extra margin, in canvas px
     g.save()
@@ -215,7 +218,8 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) saved.order = d.order
       saved.active = d.active && saved.parts[d.active] ? d.active : null
       if (typeof d.gray === 'number') saved.gray = d.gray
-      if (typeof d.outline === 'boolean') saved.outline = d.outline
+      saved.outlined = {}
+      for (const c of CATS) if (d.outlined?.[c.key] === true || d.outline === true) saved.outlined[c.key] = true
       if (typeof d.line === 'number') saved.line = d.line
     } catch { /* ignore a corrupt save */ }
   }
@@ -237,9 +241,11 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   // ── Part pickers ──
   const partSelects = new Map<string, HTMLSelectElement>()
   const partRows = new Map<string, HTMLElement>()
+  const outlineInputs = new Map<string, HTMLInputElement>()
   const partsBox = el('div', { class: 'citizen-parts' })
   function buildPickers(): void {
     partsBox.innerHTML = ''
+    partsBox.append(el('div', { class: 'select-row citizen-row citizen-parts-head' }, el('span'), el('span'), el('span', {}, 'Outline')))
     for (const c of CATS) {
       const sel = el('select') as HTMLSelectElement
       sel.append(el('option', { value: '' }, 'none'))
@@ -260,7 +266,15 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       label.addEventListener('click', () => {
         if (saved.parts[c.key]) { saved.active = c.key; syncUI(); void repaint() }
       })
-      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel)
+      // Outlines only, for this category (Head, Eyes, ...) whatever part is picked.
+      const outlineInput = el('input', { type: 'checkbox', title: `Draw ${c.label} as outlines only`, 'aria-label': `${c.label}: outlines only` }) as HTMLInputElement
+      outlineInput.addEventListener('change', () => {
+        saved.outlined = { ...saved.outlined, [c.key]: outlineInput.checked }
+        if (!outlineInput.checked) delete saved.outlined[c.key]
+        syncOutline(); persist(); void repaint()
+      })
+      outlineInputs.set(c.key, outlineInput)
+      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel, outlineInput)
       partSelects.set(c.key, sel)
       partRows.set(c.key, row)
       partsBox.append(row)
@@ -497,24 +511,17 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     persist()
     void repaint()
   })
-  // Outlines only: every shape as a line, for a lighter print or colouring in.
-  const outlineInput = el('input', { type: 'checkbox', id: 'citizen-outline' }) as HTMLInputElement
+  // Line width for the parts drawn as outlines (checkboxes next to the parts).
   const lineRow = slider('Line width', 1, 12, 0.5, saved.line ?? LINE_DEFAULT, v => {
     saved.line = v
     persist()
     void repaint()
   })
-  const syncOutline = (): void => {
-    outlineInput.checked = Boolean(saved.outline)
-    lineRow.classList.toggle('hidden', !saved.outline)
+  function syncOutline(): void {
+    for (const [key, input] of outlineInputs) input.checked = Boolean(saved.outlined?.[key])
+    lineRow.classList.toggle('hidden', !Object.values(saved.outlined ?? {}).some(Boolean))
     resetSlider(lineRow, saved.line ?? LINE_DEFAULT)
   }
-  outlineInput.addEventListener('change', () => {
-    saved.outline = outlineInput.checked
-    syncOutline(); persist(); void repaint()
-  })
-  const outlineRow = el('div', { class: 'citizen-row' },
-    el('label', { for: 'citizen-outline', class: 'slider-label' }, 'Outlines only'), outlineInput)
   syncOutline()
 
   const previewBtn = btn('Preview', 'btn btn-outline btn-large', () => {
@@ -548,7 +555,6 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       el('div', { class: 'preview-col' },
         el('div', { class: 'preview-wrap' }, canvas),
         bgRow,
-        outlineRow,
         lineRow,
         el('p', { class: 'citizen-hint' }, 'Click a part to select · drag to move · wheel to scale · Shift+wheel to rotate · pinch to scale · twist two fingers to rotate · arrow keys nudge · Delete removes it.'),
       ),
