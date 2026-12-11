@@ -33,6 +33,7 @@ interface NodeRow {
   update_status: string | null
   update_message: string | null
   update_at: Date | null
+  zpl_template: string | null
   state: string
   error: unknown
   printer: unknown
@@ -59,6 +60,8 @@ export interface PrinterView {
   details: string | null
   // Last remote firmware update: target version and how far it got.
   update: { target: string | null; status: string; message: string | null; at: string | null } | null
+  // ZPL tab template for this printer; null = the site's default.
+  zpl_template: string | null
   printer: unknown
   roll: unknown
   node: unknown
@@ -79,6 +82,7 @@ function toView(r: NodeRow): PrinterView {
     update: r.update_status
       ? { target: r.update_target, status: r.update_status, message: r.update_message, at: r.update_at?.toISOString() ?? null }
       : null,
+    zpl_template: r.zpl_template,
     printer: r.printer,
     roll: r.roll,
     node: r.health,
@@ -574,6 +578,13 @@ export class Hub {
     }
     await this.broadcastPrinter(nodeId)
     return true
+  }
+
+  // null clears it, so the ZPL tab falls back to the site's default template.
+  async setZplTemplate(nodeId: string, template: string | null): Promise<boolean> {
+    const { rowCount } = await this.db.query('update nodes set zpl_template = $2 where id = $1', [nodeId, template])
+    if (rowCount) await this.broadcastPrinter(nodeId)
+    return Boolean(rowCount)
   }
 
   // Pushes a new label size to the node, which stores it and reports it back

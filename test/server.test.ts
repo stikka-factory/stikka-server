@@ -619,19 +619,30 @@ describe('admin settings', () => {
     expect((await api(server, 'GET', '/config.json')).json.app.themeColors).toEqual({})
   })
 
-  it('lets the admin set the ZPL templates, and falls back when cleared', async () => {
+  it('lets the admin set the default ZPL template, and falls back when cleared', async () => {
     const base = { hidden_tabs: [], hidden_themes: [], default_theme: null }
-    const zpl = '^XA^FD$input1$^FS^XZ'
-    expect((await api(server, 'PUT', '/api/settings', { ...base, zpl_example: '^XA^XZ', cable_label_zpl_template: zpl }, ADMIN)).status).toBe(200)
-    expect((await api(server, 'GET', '/config.json')).json.app).toMatchObject({ zplExample: '^XA^XZ', cableLabelZPLTemplate: zpl })
-    // Leaving them out keeps them.
+    expect((await api(server, 'PUT', '/api/settings', { ...base, zpl_example: '^XA^XZ' }, ADMIN)).status).toBe(200)
+    expect((await api(server, 'GET', '/config.json')).json.app.zplExample).toBe('^XA^XZ')
+    // Leaving it out keeps it.
     await api(server, 'PUT', '/api/settings', base, ADMIN)
-    expect((await api(server, 'GET', '/config.json')).json.app.cableLabelZPLTemplate).toBe(zpl)
+    expect((await api(server, 'GET', '/config.json')).json.app.zplExample).toBe('^XA^XZ')
     // Null or blank resets.
-    await api(server, 'PUT', '/api/settings', { ...base, zpl_example: null, cable_label_zpl_template: '  ' }, ADMIN)
-    const app = (await api(server, 'GET', '/config.json')).json.app
-    expect(app.zplExample).toBeUndefined()
-    expect(app.cableLabelZPLTemplate).toBeUndefined()
+    await api(server, 'PUT', '/api/settings', { ...base, zpl_example: '  ' }, ADMIN)
+    expect((await api(server, 'GET', '/config.json')).json.app.zplExample).toBeUndefined()
+  })
+
+  it('stores a ZPL template per printer, admin only, and clears it when blank', async () => {
+    const creds = await enroll(server, 'p1')
+    const path = `/api/printers/${creds.node_id}/zpl-template`
+    const zpl = '^XA^FD$Name$^FS^XZ'
+    expect((await api(server, 'PUT', path, { template: zpl })).status).toBe(401)
+    const res = await api(server, 'PUT', path, { template: zpl }, ADMIN)
+    expect(res.status).toBe(200)
+    expect(res.json.zpl_template).toBe(zpl)
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].zpl_template).toBe(zpl)
+    await api(server, 'PUT', path, { template: ' ' }, ADMIN)
+    expect((await api(server, 'GET', '/api/printers')).json.printers[0].zpl_template).toBeNull()
+    expect((await api(server, 'PUT', '/api/printers/nope/zpl-template', { template: zpl }, ADMIN)).status).toBe(404)
   })
 
   it('rejects hiding the label or settings tab, or hiding the default theme', async () => {

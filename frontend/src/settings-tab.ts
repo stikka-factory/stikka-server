@@ -16,7 +16,7 @@ import { buildPrinterManagement } from './printer-management'
 import { buildLogsView } from './logs-view'
 import { btn, el, section, select, toggle } from './dom-helpers'
 import { state } from './app-state'
-import { DEFAULT_CABLE_LABEL_ZPL_TEMPLATE, DEFAULT_RAW_ZPL } from './types'
+import { DEFAULT_RAW_ZPL } from './types'
 
 export interface HideableTab {
   id: string
@@ -31,7 +31,6 @@ export interface SiteSettings {
   subtitle: string
   // What "Reset to default" goes back to, when the server sets one.
   zplExampleDefault?: string
-  cableLabelTemplateDefault?: string
 }
 
 function status(): { el: HTMLElement; set: (msg: string, ok: boolean) => void } {
@@ -141,14 +140,14 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
       logsView.stop()
     }
 
-    // ── Templates (Raw ZPL and Cable label tabs) ──
+    // ── Templates (the ZPL tab's default) ──
     const templateEditor = (
       title: string,
       help: string,
       get: () => string,
       set: (v: string) => void,
       fallback: string,
-      key: 'zpl_example' | 'cable_label_zpl_template',
+      key: 'zpl_example',
     ): HTMLElement => {
       const area = el('textarea', { class: 'zpl-textarea', rows: 10 }) as HTMLTextAreaElement
       area.spellcheck = false
@@ -176,15 +175,9 @@ export function buildSettingsTab(hideable: HideableTab[], current: SiteSettings)
     }
     const templatesView = el('div', {},
       templateEditor(
-        'Raw ZPL example',
-        'The ZPL the Raw ZPL tab starts with.',
+        'Default ZPL template',
+        'The template the ZPL tab starts with for printers that have none of their own (set one per printer under Printers > Edit). $Name$ placeholders become input fields, or CSV columns for serial prints.',
         () => state.rawZPL, v => { state.rawZPL = v }, current.zplExampleDefault || DEFAULT_RAW_ZPL, 'zpl_example',
-      ),
-      templateEditor(
-        'Cable label template',
-        'The ZPL the Cable label tab prints. $input1$ and $input2$ are replaced by the two lines of text.',
-        () => state.cableLabelZPLTemplate, v => { state.cableLabelZPLTemplate = v },
-        current.cableLabelTemplateDefault || DEFAULT_CABLE_LABEL_ZPL_TEMPLATE, 'cable_label_zpl_template',
       ),
     )
 

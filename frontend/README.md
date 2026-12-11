@@ -16,13 +16,12 @@ Other tabs:
 | Tab | What it does |
 |---|---|
 | Nametag | "HELLO my name is" labels with a name and an optional second line |
-| Raw ZPL | Send hand-written ZPL to a Zebra printer |
-| Cable Label | Two-line labels for cables, wrapped around the cable. The two lines are put into a ZPL template |
+| ZPL | ZPL for Zebra printers from a template: each printer's own (Admin > Printers) or the site's default. `$Name$` placeholders become input fields; with a CSV (header = variable names) it prints one label per row, and the preview shows the first row |
 | Map | Printers on a map, for those with coordinates |
 | About | This page, plus the print statistics |
 | Add printer | Flash a board, commission it over USB (AT) and pair it |
 | Fonts | Upload fonts to use on labels |
-| Admin | Admin only, in sub-tabs: **Site** (title, visible tabs, themes, statistics, password), **Printers** (rename, delete, pin location, update firmware), **Logs** (the last 1000 server log lines, filterable by printer and level), **Templates** (the Raw ZPL example and the Cable Label template) |
+| Admin | Admin only, in sub-tabs: **Site** (title, visible tabs, themes, statistics, password), **Printers** (rename, delete, pin location, ZPL template, update firmware), **Logs** (the last 1000 server log lines, filterable by printer and level), **Templates** (the default ZPL template) |
 
 ## Architecture
 

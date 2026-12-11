@@ -1,6 +1,6 @@
 // Admin > Printers: remote management. Lists every printer with its
 // firmware, lets an admin edit it with the commissioning form (name, label
-// size and location through the server, the rest over USB), and pushes the
+// size, location and ZPL template through the server, the rest over USB), and pushes the
 // matching image from this server's firmware
 // catalog to the ones that are online. Also where unused printers are deleted.
 
@@ -13,6 +13,7 @@ import {
   requestFirmwareUpdate,
   setServerPrinterLabel,
   setServerPrinterLocation,
+  setServerPrinterZplTemplate,
   type FirmwareImage,
   type ServerPrinterEntry,
 } from './server-client'
@@ -132,6 +133,11 @@ export function buildPrinterManagement(
     const form = buildCommissionForm(startValues(e), true)
     const base = form.initial
     const output = atRunOutput()
+    // The ZPL tab's template for this printer (ZPL printers only).
+    const isZpl = ['zpl', 'zebra'].includes(e.printer.type.toLowerCase())
+    const zplArea = el('textarea', { class: 'zpl-textarea', rows: 8, placeholder: '(empty = the default ZPL template from the Templates tab)' }) as HTMLTextAreaElement
+    zplArea.spellcheck = false
+    zplArea.value = e.printer.zplTemplate ?? ''
     const outMsg: Msg = { set: output.setStatus, el: output.el[0] }
     let busy = false
 
@@ -150,8 +156,8 @@ export function buildPrinterManagement(
       return null
     }
 
-    // Name and location pin live on the server, so they change whether or not
-    // the printer is online.
+    // Name, location pin and ZPL template live on the server, so they change
+    // whether or not the printer is online.
     const saveServerSide = async (v: CommissionValues): Promise<void> => {
       const current = entryFor(nodeId)
       if (!current) throw new Error('This printer no longer exists.')
@@ -161,6 +167,9 @@ export function buildPrinterManagement(
         const pos = v.location === 'fixed' ? parseCoords(v.coords) : null
         if (pos && pos !== 'bad') await setServerPrinterLocation(nodeId, pos)
         else if (current.coordsSource === 'manual') await setServerPrinterLocation(nodeId, null)
+      }
+      if (isZpl && zplArea.value.trim() !== (current.printer.zplTemplate ?? '').trim()) {
+        await setServerPrinterZplTemplate(nodeId, zplArea.value.trim() ? zplArea.value : null)
       }
     }
 
@@ -180,7 +189,7 @@ export function buildPrinterManagement(
         await saveServerSide(v)
         if (sizeChanged) await setServerPrinterLabel(nodeId, Number(v.width), Number(v.length))
         if (usbOnly.length > 0) {
-          output.setStatus(`Saved name, label size and location. ${usbOnly.map(([k]) => k).join(', ')} can only be changed over USB: use "Apply over USB…".`, true)
+          output.setStatus(`Saved name, label size, location and ZPL template. ${usbOnly.map(([k]) => k).join(', ')} can only be changed over USB: use "Apply over USB…".`, true)
           return
         }
         msg.set(`Saved "${v.name}".`, true)
@@ -221,8 +230,9 @@ export function buildPrinterManagement(
 
     const serial = Boolean(webSerial())
     const root = el('div', { class: 'printer-edit' },
-      el('p', {}, 'The same settings as commissioning. "Save" changes the name, label size (printer online) and location through the server. "Apply over USB…" also sends Wi-Fi, printer type, connection, resolution, details and the web UI password: connect the printer\'s programming/UART USB port and hold BOOT for 10 seconds when asked. Only changed fields are sent and the printer stays paired.'),
+      el('p', {}, 'The same settings as commissioning. "Save" changes the name, label size (printer online), location and ZPL template through the server. "Apply over USB…" also sends Wi-Fi, printer type, connection, resolution, details and the web UI password: connect the printer\'s programming/UART USB port and hold BOOT for 10 seconds when asked. Only changed fields are sent and the printer stays paired.'),
       form.el,
+      ...(isZpl ? [el('label', {}, 'ZPL template ($Name$ placeholders become input fields or CSV columns in the ZPL tab)', zplArea)] : []),
       el('div', { class: 'settings-row' },
         save,
         ...(serial ? [usb] : []),
