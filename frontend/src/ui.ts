@@ -27,16 +27,7 @@ import { buildNametagTab } from './nametag-tab'
 import { buildCitizenTab } from './citizen-tab'
 import { buildSettingsTab, type SiteSettings } from './settings-tab'
 import { el, select, btn } from './dom-helpers'
-
-// Lowercase, dashes instead of anything else — used to match a printer name
-// against the `#<slug>` URL fragment regardless of exact casing/punctuation.
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
+import { followPrinterLink, setTabHashCheck } from './printer-link'
 
 // ── Tab links ────────────────────────────────────────────────────────────────
 // `#<name>` in the URL opens that tab, e.g. https://stikka.party/#citizen.
@@ -106,19 +97,16 @@ export async function initApp(
   })
 
   // ── Printer selector ──
-  // `#<slug>` in the URL preselects a printer once it shows up in the
-  // (async, discovery-driven) printer list; cleared once matched so it
-  // doesn't keep overriding a later manual selection. Matching is done on
-  // slugified names (lowercase, `-` instead of any special/space char), so
-  // e.g. `#my-printer-1` matches a printer literally named "My Printer #1".
-  // A tab's name (#citizen, see TAB_URL_NAMES) opens that tab instead.
-  const rawHashSlug = window.location.hash.slice(1)
-  let pendingPrinterSlug: string | null = null
+  // `#<slug>` in the URL picks a printer (see printer-link.ts). A tab's name
+  // (#citizen, see TAB_URL_NAMES) opens that tab instead.
   const ALL_TAB_IDS = ['label', 'nametag', 'citizen', 'raw-zpl', 'map', 'about', 'esp32-flasher', 'fonts', 'settings']
-  if (rawHashSlug && !tabIdFromHash(rawHashSlug, ALL_TAB_IDS)) {
-    try { pendingPrinterSlug = slugify(decodeURIComponent(rawHashSlug)) }
-    catch { pendingPrinterSlug = slugify(rawHashSlug) }
-  }
+  setTabHashCheck(hash => tabIdFromHash(hash, ALL_TAB_IDS) !== null)
+  const printerLink = followPrinterLink(() => {
+    applyPrinterList(state.printers, state.printers[state.selectedPrinterIndex]?.name ?? '')
+    renderPrinterOptions()
+    updatePrinterStateHint()
+    schedulePreview()
+  })
   const printerSel = el('select', { class: 'printer-select' })
   const printerStateEl = el('div', { class: 'status-msg hidden' })
 
@@ -166,23 +154,16 @@ export async function initApp(
   }
 
   // Takes a new printer list, keeping the selection on the same printer by
-  // name, or moving it to the printer the URL names once that one is online.
+  // name, or moving it to the printer a `#<slug>` link names once that one is online.
   function applyPrinterList(printers: PrinterInfo[], currentName: string): void {
     state.printers = printers
     if (!printers.length) {
       state.selectedPrinterIndex = -1
       return
     }
-    const urlMatch = pendingPrinterSlug
-      ? printers.findIndex(p => slugify(p.name) === pendingPrinterSlug)
-      : -1
-    if (urlMatch >= 0) {
-      state.selectedPrinterIndex = urlMatch
-      pendingPrinterSlug = null
-    } else {
-      const match = printers.findIndex(p => p.name === currentName)
-      state.selectedPrinterIndex = match >= 0 ? match : 0
-    }
+    const linked = printerLink.take(printers)
+    const match = linked ? printers.indexOf(linked) : printers.findIndex(p => p.name === currentName)
+    state.selectedPrinterIndex = match >= 0 ? match : 0
   }
 
   // The first snapshot is usually in before the UI is built: match the URL
