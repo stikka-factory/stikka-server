@@ -29,6 +29,22 @@ The image includes the web app (source vendored at `frontend/`, originally from 
 
 Back up the `pg_data` and `app_data` volumes (`app_data` holds uploaded fonts), e.g. a nightly `docker compose exec postgres pg_dump -U stikka stikka`.
 
+### Automatic updates
+
+CI publishes a new image for every push to `main`. To have the server pick it up on its own, install a systemd timer once, from the checkout on the server:
+
+```bash
+sudo scripts/install-auto-update.sh
+```
+
+Every 5 minutes it runs `scripts/update.sh`, which pulls the app image and restarts the app only if the image changed (Caddy and Postgres are left alone), then deletes the old image. Migrations run when the new app starts, so every push to `main` that passes CI goes live unreviewed.
+
+- Logs: `journalctl -u stikka-update`
+- Update now: `sudo systemctl start stikka-update`
+- Pause: `sudo systemctl stop stikka-update.timer` (`start` to resume; `disable --now` to stop it for good)
+
+If the image on GHCR is private, run `sudo docker login ghcr.io` once with a token that can read packages.
+
 ## Adding a printer
 
 1. Get a pairing code -- the web app's **Add a Printer** section (Add printer tab) does this with a button, or:
