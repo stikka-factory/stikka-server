@@ -59,36 +59,54 @@ function buildCategories(index: Record<string, string[]>): void {
 // x, y: centre as a fraction of the canvas; w: width as a fraction of the canvas;
 // ar: the SVG's height/width.
 interface Placed { file: string; x: number; y: number; w: number; ar: number; rot: number; flip: boolean }
-// outlined: categories drawn as lines only (every shape filled with the
-// background, so upper parts still cover lower ones); kept per category, so
-// it survives swapping the part. line: the lines' width in canvas px at a
-// part's natural size. outline: the earlier all-parts switch, read once.
+// Per category (so it survives swapping the part), what a part is drawn as:
+// outlined: lines only (every shape filled with the background, so upper
+//   parts still cover lower ones); blackFilled: with outlined, the black
+//   shapes keep their fill; bw: black stays black, every other colour white.
+// line: the outlines' width in canvas px at a part's natural size.
+// outline: the earlier all-parts switch, read once.
 interface Saved {
   parts: Record<string, Placed | null>; order: string[]; active: string | null; gray?: number
-  outlined?: Record<string, boolean>; line?: number; outline?: boolean
+  outlined?: Record<string, boolean>; blackFilled?: Record<string, boolean>; bw?: Record<string, boolean>
+  line?: number; outline?: boolean
 }
 const LINE_DEFAULT = 4
 
 // pad: extra SVG units added around the viewBox on every side (outline mode,
 // so lines on the edge aren't cut off).
 interface Part { img: HTMLImageElement; ar: number; vw: number; pad: number }
-// How outline mode restyles the SVGs: fill and line colours, line width in SVG units.
-interface OutlineStyle { fill: string; line: string; width: number }
+// How a part's SVG is restyled. fill/line: outline mode's fill and line
+// colours; width: its line width in SVG units.
+interface PartStyle { mode: 'outline' | 'bw'; keepBlack: boolean; fill: string; line: string; width: number }
 
 const imgCache = new Map<string, Promise<Part>>()
-// Outline versions, for one style at a time (the background slider changes it).
-let outlineCache = new Map<string, Promise<Part>>()
-let outlineKey = ''
+// Restyled versions, keyed by style + URL. Emptied when the shared colours or
+// line width change (the background slider does), so it doesn't pile up.
+let styledCache = new Map<string, Promise<Part>>()
+let styledShared = ''
 
-// Every shape filled with the background and stroked with the line colour;
-// "fill: none" shapes (lines) stay unfilled. The assets style everything
-// through .cls-N classes, so rewriting those plus a rule for unstyled shapes
-// covers it.
-function outlineSVG(txt: string, o: OutlineStyle): string {
+// The assets' "black" (#031202, #000d00) and anything else this dark.
+function isDark(hex: string): boolean {
+  let h = hex.replace('#', '')
+  if (h.length <= 4) h = h.split('').map(c => c + c).join('')
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16))
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.25
+}
+
+// The assets style everything through .cls-N classes, so rewriting their
+// colours (plus a rule for unstyled shapes) covers it. "fill: none" shapes
+// (lines) stay unfilled.
+function styleSVG(txt: string, o: PartStyle): string {
+  const color = /(fill|stroke):\s*(#[0-9a-fA-F]{3,8})/g
+  if (o.mode === 'bw') {
+    return txt.replace(color, (_m, prop: string, hex: string) => `${prop}: ${isDark(hex) ? '#000000' : '#ffffff'}`)
+  }
+  // Outline: every shape filled with the background and stroked with the line
+  // colour; with keepBlack, black shapes keep their own fill.
   const shapes = 'path,polygon,polyline,rect,circle,ellipse,line'
   return txt
-    .replace(/fill:\s*#[0-9a-fA-F]{3,8}/g, `fill: ${o.fill}`)
-    .replace(/stroke:\s*#[0-9a-fA-F]{3,8}/g, `stroke: ${o.line}`)
+    .replace(color, (_m, prop: string, hex: string) =>
+      prop === 'stroke' ? `stroke: ${o.line}` : `fill: ${o.keepBlack && isDark(hex) ? hex : o.fill}`)
     .replace(/stroke-width:\s*[\d.]+(px)?/g, `stroke-width: ${o.width}px`)
     .replace(/viewBox="([\d.-]+) ([\d.-]+) ([\d.]+) ([\d.]+)"/, (_m, x, y, w, h) =>
       `viewBox="${+x - o.width} ${+y - o.width} ${+w + 2 * o.width} ${+h + 2 * o.width}"`)
@@ -97,37 +115,49 @@ function outlineSVG(txt: string, o: OutlineStyle): string {
 
 // Each SVG is loaded on its own (blob URL) so the identical `.cls-N` style
 // blocks in different files can't collide.
-function loadPart(cat: string, file: string, outline: OutlineStyle | null = null): Promise<Part> {
+function loadPart(cat: string, file: string, style: PartStyle | null = null): Promise<Part> {
   const url = `${ASSET_BASE}${cat}/${file}`
-  if (outline) {
-    const key = JSON.stringify(outline)
-    if (key !== outlineKey) {
-      for (const old of outlineCache.values()) void old.then(o => URL.revokeObjectURL(o.img.src), () => {})
-      outlineCache = new Map()
-      outlineKey = key
+  let key = url
+  let cache = imgCache
+  if (style) {
+    const shared = `${style.fill}|${style.line}|${style.width}`
+    if (shared !== styledShared) {
+      for (const old of styledCache.values()) void old.then(o => URL.revokeObjectURL(o.img.src), () => {})
+      styledCache = new Map()
+      styledShared = shared
     }
+    key = `${style.mode}|${style.keepBlack}|${url}`
+    cache = styledCache
   }
-  const cache = outline ? outlineCache : imgCache
-  let p = cache.get(url)
+  let p = cache.get(key)
   if (!p) {
     p = (async () => {
       const txt = await (await fetch(url)).text()
       const m = txt.match(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)"/)
       if (!m) throw new Error(`${file}: no viewBox`)
       const img = new Image()
-      img.src = URL.createObjectURL(new Blob([outline ? outlineSVG(txt, outline) : txt], { type: 'image/svg+xml' }))
+      img.src = URL.createObjectURL(new Blob([style ? styleSVG(txt, style) : txt], { type: 'image/svg+xml' }))
       await img.decode()
-      return { img, ar: +m[2] / +m[1], vw: +m[1], pad: outline ? outline.width : 0 }
+      return { img, ar: +m[2] / +m[1], vw: +m[1], pad: style?.mode === 'outline' ? style.width : 0 }
     })()
-    cache.set(url, p)
+    cache.set(key, p)
   }
   return p
 }
 
-// Outline mode: lines in white on a dark background, black on a light one.
-function outlineStyle(saved: Saved): OutlineStyle {
+// How the part in category `key` is drawn, or null for as-is. Outline lines
+// are white on a dark background, black on a light one.
+function partStyle(saved: Saved, key: string): PartStyle | null {
+  const outline = Boolean(saved.outlined?.[key])
+  if (!outline && !saved.bw?.[key]) return null
   const gray = saved.gray ?? BG_DEFAULT_PCT
-  return { fill: bgColor(gray), line: gray < 50 ? '#ffffff' : '#000000', width: +((saved.line ?? LINE_DEFAULT) / UNIT).toFixed(1) }
+  return {
+    mode: outline ? 'outline' : 'bw',
+    keepBlack: outline && Boolean(saved.blackFilled?.[key]),
+    fill: bgColor(gray),
+    line: gray < 50 ? '#ffffff' : '#000000',
+    width: +((saved.line ?? LINE_DEFAULT) / UNIT).toFixed(1),
+  }
 }
 
 async function loadIndex(): Promise<Record<string, string[]>> {
@@ -148,11 +178,10 @@ const partLabel = (file: string): string =>
 async function paintFace(g: CanvasRenderingContext2D, saved: Saved, highlight: string | null): Promise<void> {
   g.fillStyle = bgColor(saved.gray ?? BG_DEFAULT_PCT)
   g.fillRect(0, 0, SIZE, SIZE)
-  const outline = outlineStyle(saved)
   for (const key of saved.order) {
     const p = saved.parts[key]
     if (!p) continue
-    const { img, vw, pad } = await loadPart(key, p.file, saved.outlined?.[key] ? outline : null)
+    const { img, vw, pad } = await loadPart(key, p.file, partStyle(saved, key))
     const w = p.w * SIZE
     const padPx = (pad * w) / vw // the outline version's extra margin, in canvas px
     g.save()
@@ -218,8 +247,12 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       if (Array.isArray(d.order) && CATS.every(c => d.order.includes(c.key))) saved.order = d.order
       saved.active = d.active && saved.parts[d.active] ? d.active : null
       if (typeof d.gray === 'number') saved.gray = d.gray
-      saved.outlined = {}
-      for (const c of CATS) if (d.outlined?.[c.key] === true || d.outline === true) saved.outlined[c.key] = true
+      saved.outlined = {}; saved.blackFilled = {}; saved.bw = {}
+      for (const c of CATS) {
+        if (d.outlined?.[c.key] === true || d.outline === true) saved.outlined[c.key] = true
+        if (d.blackFilled?.[c.key] === true) saved.blackFilled[c.key] = true
+        if (d.bw?.[c.key] === true && !saved.outlined[c.key]) saved.bw[c.key] = true
+      }
       if (typeof d.line === 'number') saved.line = d.line
     } catch { /* ignore a corrupt save */ }
   }
@@ -241,11 +274,22 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
   // ── Part pickers ──
   const partSelects = new Map<string, HTMLSelectElement>()
   const partRows = new Map<string, HTMLElement>()
-  const outlineInputs = new Map<string, HTMLInputElement>()
+  // Per-part drawing options (see Saved): outline, black filled, black and white.
+  type Opt = 'outlined' | 'blackFilled' | 'bw'
+  const optInputs = new Map<string, Record<Opt, HTMLInputElement>>()
+  const setOpt = (key: string, opt: Opt, on: boolean): void => {
+    const m = { ...saved[opt] }
+    if (on) m[key] = true
+    else delete m[key]
+    saved[opt] = m
+  }
   const partsBox = el('div', { class: 'citizen-parts' })
   function buildPickers(): void {
     partsBox.innerHTML = ''
-    partsBox.append(el('div', { class: 'select-row citizen-row citizen-parts-head' }, el('span'), el('span'), el('span', {}, 'Outline')))
+    partsBox.append(el('div', { class: 'select-row citizen-row citizen-parts-head' }, el('span'), el('span'),
+      el('span', { title: 'Outlines only' }, 'Outline'),
+      el('span', { title: 'With Outline: black shapes stay filled' }, 'Black'),
+      el('span', { title: 'Black stays black, every other colour turns white' }, 'B/W')))
     for (const c of CATS) {
       const sel = el('select') as HTMLSelectElement
       sel.append(el('option', { value: '' }, 'none'))
@@ -266,15 +310,27 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
       label.addEventListener('click', () => {
         if (saved.parts[c.key]) { saved.active = c.key; syncUI(); void repaint() }
       })
-      // Outlines only, for this category (Head, Eyes, ...) whatever part is picked.
-      const outlineInput = el('input', { type: 'checkbox', title: `Draw ${c.label} as outlines only`, 'aria-label': `${c.label}: outlines only` }) as HTMLInputElement
-      outlineInput.addEventListener('change', () => {
-        saved.outlined = { ...saved.outlined, [c.key]: outlineInput.checked }
-        if (!outlineInput.checked) delete saved.outlined[c.key]
-        syncOutline(); persist(); void repaint()
-      })
-      outlineInputs.set(c.key, outlineInput)
-      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel, outlineInput)
+      // For this category (Head, Eyes, ...), whatever part is picked.
+      const box = (opt: Opt, title: string): HTMLInputElement => {
+        const input = el('input', { type: 'checkbox', title, 'aria-label': `${c.label}: ${title}` }) as HTMLInputElement
+        input.addEventListener('change', () => {
+          setOpt(c.key, opt, input.checked)
+          // Outline and B/W are two different drawings: one at a time.
+          if (input.checked && opt === 'outlined') setOpt(c.key, 'bw', false)
+          if (input.checked && opt === 'bw') setOpt(c.key, 'outlined', false)
+          // Black filled only means something with Outline: switch it on too.
+          if (input.checked && opt === 'blackFilled') { setOpt(c.key, 'outlined', true); setOpt(c.key, 'bw', false) }
+          syncOutline(); persist(); void repaint()
+        })
+        return input
+      }
+      const opts = {
+        outlined: box('outlined', 'Outlines only'),
+        blackFilled: box('blackFilled', 'Outlines, black shapes filled'),
+        bw: box('bw', 'Black and white'),
+      }
+      optInputs.set(c.key, opts)
+      const row = el('div', { class: 'select-row citizen-row citizen-part-row' }, label, sel, opts.outlined, opts.blackFilled, opts.bw)
       partSelects.set(c.key, sel)
       partRows.set(c.key, row)
       partsBox.append(row)
@@ -518,7 +574,11 @@ export function buildCitizenTab(onSendToLabel: (dataURL: string) => void): HTMLE
     void repaint()
   })
   function syncOutline(): void {
-    for (const [key, input] of outlineInputs) input.checked = Boolean(saved.outlined?.[key])
+    for (const [key, inputs] of optInputs) {
+      inputs.outlined.checked = Boolean(saved.outlined?.[key])
+      inputs.blackFilled.checked = Boolean(saved.outlined?.[key] && saved.blackFilled?.[key])
+      inputs.bw.checked = Boolean(saved.bw?.[key])
+    }
     lineRow.classList.toggle('hidden', !Object.values(saved.outlined ?? {}).some(Boolean))
     resetSlider(lineRow, saved.line ?? LINE_DEFAULT)
   }
