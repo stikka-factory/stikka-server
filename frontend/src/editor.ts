@@ -321,6 +321,29 @@ function fitSingleLineFontSize(
   return Math.min(maxSize, Math.max(minSize, (maxWidth / refWidth) * ref))
 }
 
+// Width (in unrotated text space) at which to wrap a text element. Normally
+// the label's pixel width. On endless labels the canvas grows along the
+// label length, so rotated text only has to fit the label width *after*
+// rotation: a line of width W and height H at angle a spans
+// W*|cos a| + H*|sin a| across. At (near) 90/270 deg that's unlimited, so
+// the text never wraps and the label just gets longer as the font grows.
+function textWrapWidth(
+  canvasWidth: number,
+  rotateText: number,
+  lineHeight: number,
+  growable: boolean,
+): number {
+  const margin = 8
+  const avail = Math.max(20, canvasWidth - margin * 2)
+  const angle = (rotateText % 360 + 360) % 360
+  if (!growable || angle === 0 || angle === 180) return avail
+  const rad = (angle * Math.PI) / 180
+  const cos = Math.abs(Math.cos(rad))
+  const sin = Math.abs(Math.sin(rad))
+  if (cos < 1e-3) return Infinity
+  return Math.max(20, (avail - lineHeight * sin) / cos)
+}
+
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = []
   for (const paragraph of text.split('\n')) {
@@ -345,6 +368,7 @@ async function drawTextOverlay(
   ctx: CanvasRenderingContext2D,
   el: TextElement,
   region: { top: number; height: number } | null = null,
+  growable = false,
 ): Promise<void> {
   const { text, fontName, textSize, hAlign, vAlign,
     textOffsetX, textOffsetY, rotateText, blackText, outline } = el
@@ -363,8 +387,7 @@ async function drawTextOverlay(
 
   ctx.font = fontSpec
 
-  const margin = 8
-  const maxWidth = Math.max(20, ctx.canvas.width - margin * 2)
+  const maxWidth = textWrapWidth(ctx.canvas.width, rotateText, size * 1.2, growable)
   const lines = wrapText(ctx, text.trim(), maxWidth)
 
   const lineSpacing = Math.max(2, size / 5)
@@ -630,8 +653,7 @@ async function measureTextDimensions(
   const ctx = tmpCanvas.getContext('2d')!
   ctx.font = fontSpec
 
-  const margin = 8
-  const maxWidth = Math.max(20, canvasWidth - margin * 2)
+  const maxWidth = textWrapWidth(canvasWidth, rotateText, size * 1.2, true)
   const lines = wrapText(ctx, text.trim(), maxWidth)
 
   const lineSpacing = Math.max(2, size / 5)
@@ -706,6 +728,7 @@ export async function renderLabel(
   // elements -- stack each non-empty element's measured height with a small
   // gap between them. With a source image, text overlays the image instead,
   // so the image-derived height is left untouched.
+  const growable = printer.label.length === 0 && !srcImg
   let textRegion: { top: number; height: number } | null = null
   let barcodeRegion: { top: number; height: number } | null = null
   const nonEmptyTextElements = state.textElements.filter(t => t.text.trim())
@@ -765,7 +788,7 @@ export async function renderLabel(
   // Text overlays
   for (const t of state.textElements) {
     if (t.text.trim()) {
-      await drawTextOverlay(ctx, t, textRegion)
+      await drawTextOverlay(ctx, t, textRegion, growable)
     }
   }
 
