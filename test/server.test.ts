@@ -145,6 +145,24 @@ describe('node connection', () => {
     expect(printers.find((p: any) => p.node_id === creds.node_id).roll).toEqual({ state: 'ok', source: 'default' })
   })
 
+  it('drops a node only after three ping rounds without a sign of life', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    let closed = false
+    void node.closed.then(() => (closed = true))
+    const ping = () => (server.hub as any).pingNodes()
+
+    // Back to back, so no pong can arrive in between: three rounds are tolerated.
+    ping(); ping(); ping()
+    await new Promise(r => setTimeout(r, 200))
+    expect(closed).toBe(false)
+
+    // The pongs above reset the count; four silent rounds drop the node.
+    ping(); ping(); ping(); ping()
+    expect(await node.closed).toBe(1006)
+  })
+
   it('ignores invalid messages without dropping the connection', async () => {
     const creds = await enroll(server, 'n1')
     const node = await connectNode(server, creds)
@@ -233,6 +251,70 @@ describe('jobs', () => {
     await server.db.query(`update jobs set expires_at = now() - interval '1 second'`)
     await server.hub.expireJobs()
     expect((await api(server, 'GET', `/api/jobs/${created.json.job_id}`)).json.status).toBe('expired')
+  })
+
+  it('sends a job again as a new job when its download fails, up to three attempts', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    const created = await api(server, 'POST', '/api/jobs', {
+      node_id: creds.node_id,
+      payload_type: 'zpl',
+      payload_encoding: 'utf8',
+      payload: '^XA^FDretry^FS^XZ',
+    })
+    const first = await node.next(m => m.type === 'job.offer')
+    node.send({ type: 'job.update', job_id: first.job_id, status: 'failed', message: 'download incomplete (3/17 bytes)' })
+    const second = await node.next(m => m.type === 'job.offer')
+    expect(second.job_id).not.toBe(first.job_id)
+    expect(second.payload_sha256).toBe(first.payload_sha256)
+    expect((await api(server, 'GET', `/api/jobs/${created.json.job_id}`)).json.status).toBe('failed')
+
+    // The retry can be downloaded although the original has failed.
+    const auth = { authorization: `Bearer ${creds.node_id}.${creds.node_secret}` }
+    expect(await (await fetch(second.payload_url, { headers: auth })).text()).toBe('^XA^FDretry^FS^XZ')
+
+    node.send({ type: 'job.update', job_id: second.job_id, status: 'failed', message: 'download failed: HTTP -1' })
+    const third = await node.next(m => m.type === 'job.offer')
+    node.send({ type: 'job.update', job_id: third.job_id, status: 'failed', message: 'download failed: HTTP -11' })
+    await expect(node.next(m => m.type === 'job.offer', 400)).rejects.toThrow('timed out')
+    const { rows } = await server.db.query('select attempt, status from jobs order by attempt')
+    expect(rows).toEqual([
+      { attempt: 1, status: 'failed' },
+      { attempt: 2, status: 'failed' },
+      { attempt: 3, status: 'failed' },
+    ])
+    node.close()
+  })
+
+  it('does not retry a job that failed at the printer', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    await api(server, 'POST', '/api/jobs', { node_id: creds.node_id, payload_type: 'zpl', payload_encoding: 'utf8', payload: '^XA^XZ' })
+    const offer = await node.next(m => m.type === 'job.offer')
+    node.send({ type: 'job.update', job_id: offer.job_id, status: 'failed', message: 'printer reported an error' })
+    await expect(node.next(m => m.type === 'job.offer', 400)).rejects.toThrow('timed out')
+    node.close()
+  })
+
+  it('queues a retry for a node that went offline and offers it on reconnect', async () => {
+    const creds = await enroll(server, 'p1')
+    const node = await connectNode(server, creds)
+    await node.next(m => m.type === 'welcome')
+    await api(server, 'POST', '/api/jobs', { node_id: creds.node_id, payload_type: 'zpl', payload_encoding: 'utf8', payload: '^XA^XZ' })
+    const offer = await node.next(m => m.type === 'job.offer')
+    node.close()
+    await node.closed
+    await new Promise(r => setTimeout(r, 100))
+    // The failure report is handled after the connection is gone, so the retry can't be offered yet.
+    await server.hub.handleNodeMessage(creds.node_id, { type: 'job.update', job_id: offer.job_id, status: 'failed', message: 'download incomplete (1/6 bytes)' } as any)
+    const { rows } = await server.db.query(`select status from jobs where attempt = 2`)
+    expect(rows).toEqual([{ status: 'queued' }])
+    const again = await connectNode(server, creds)
+    const retried = await again.next(m => m.type === 'job.offer')
+    expect(retried.job_id).not.toBe(offer.job_id)
+    again.close()
   })
 
   it('rejects unknown printers and bad payloads', async () => {
