@@ -364,19 +364,21 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines
 }
 
-async function drawTextOverlay(
-  ctx: CanvasRenderingContext2D,
-  el: TextElement,
-  region: { top: number; height: number } | null = null,
-  growable = false,
-): Promise<void> {
-  const { text, fontName, textSize, hAlign, vAlign,
-    textOffsetX, textOffsetY, rotateText, blackText, outline } = el
-  if (!text.trim()) return
+interface TextLayout {
+  size: number
+  fontSpec: string
+  lines: string[]
+  lineMetrics: TextMetrics[]
+  lineHeights: number[]
+  lineWidths: number[]
+  lineSpacing: number
+  blockW: number
+  blockH: number
+  strokeW: number
+  pad: number
+}
 
-  const size = Math.max(5, textSize)
-  const fontSpec = fontName ? `${size}px "${fontName}"` : `${size}px sans-serif`
-
+async function loadTextFont(fontName: string, fontSpec: string): Promise<void> {
   // Wait for the specific font's load promise to settle, then confirm it's
   // usable for canvas rendering via document.fonts.load().
   if (fontName) {
@@ -384,12 +386,14 @@ async function drawTextOverlay(
     if (p) await p
   }
   await document.fonts.load(fontSpec).catch(() => {})
+}
 
+// Lines and block size of a text element at a given font size. maxWidth is
+// the wrap width (Infinity: break at newlines only).
+function layoutText(ctx: CanvasRenderingContext2D, el: TextElement, size: number, maxWidth: number): TextLayout {
+  const fontSpec = el.fontName ? `${size}px "${el.fontName}"` : `${size}px sans-serif`
   ctx.font = fontSpec
-
-  const maxWidth = textWrapWidth(ctx.canvas.width, rotateText, size * 1.2, growable)
-  const lines = wrapText(ctx, text.trim(), maxWidth)
-
+  const lines = wrapText(ctx, el.text.trim(), maxWidth)
   const lineSpacing = Math.max(2, size / 5)
   const lineMetrics = lines.map(l => ctx.measureText(l))
   const lineHeights = lineMetrics.map(m =>
@@ -398,9 +402,71 @@ async function drawTextOverlay(
   const lineWidths = lineMetrics.map(m => m.width)
   const blockH = lineHeights.reduce((s, h) => s + h, 0) + lineSpacing * (lines.length - 1)
   const blockW = Math.max(...lineWidths, 1)
-
-  const strokeW = outline ? Math.max(1, size / 12) : 0
+  const strokeW = el.outline ? Math.max(1, size / 12) : 0
   const pad = strokeW + 2
+  return { size, fontSpec, lines, lineMetrics, lineHeights, lineWidths, lineSpacing, blockW, blockH, strokeW, pad }
+}
+
+// Space the text block takes on the label after rotation: across the label
+// width and along its length. withStroke = false leaves out the outline,
+// which may run into the margin (it's white on white there).
+function rotatedSpan(layout: TextLayout, rotateText: number, withStroke = true): { across: number; along: number } {
+  const pad = withStroke ? layout.pad : layout.pad - layout.strokeW
+  const tw = layout.blockW + pad * 2
+  const th = layout.blockH + pad * 2
+  const rad = (((rotateText % 360) + 360) % 360) * Math.PI / 180
+  const cos = Math.abs(Math.cos(rad))
+  const sin = Math.abs(Math.sin(rad))
+  return { across: tw * cos + th * sin, along: tw * sin + th * cos }
+}
+
+// Font size at which the letters span the label width (minus the 10 px
+// margin the positioning keeps on each side; the outline may extend into
+// it). On a fixed-length label they also have to fit the length; an endless
+// label grows instead (maxAlong = Infinity).
+const FIT_MAX_SIZE = 3000
+async function fitTextSize(el: TextElement, canvasWidth: number, maxAlong: number): Promise<number> {
+  const ctx = document.createElement('canvas').getContext('2d')!
+  const fit = (size: number): number => {
+    const span = rotatedSpan(layoutText(ctx, el, size, Infinity), el.rotateText, false)
+    const scale = Math.min((canvasWidth - 20) / span.across, (maxAlong - 20) / span.along)
+    return size * scale
+  }
+  const ref = 100
+  await loadTextFont(el.fontName, el.fontName ? `${ref}px "${el.fontName}"` : `${ref}px sans-serif`)
+  // Line spacing and outline width aren't quite proportional to the size,
+  // so refine once from the first estimate.
+  let size = fit(ref)
+  size = fit(Math.max(5, Math.min(FIT_MAX_SIZE, size)))
+  return Math.floor(Math.max(5, Math.min(FIT_MAX_SIZE, size)))
+}
+
+async function textLayoutFor(
+  ctx: CanvasRenderingContext2D,
+  el: TextElement,
+  canvasWidth: number,
+  maxAlong: number,
+  growable: boolean,
+): Promise<TextLayout> {
+  const size = el.fitWidth ? await fitTextSize(el, canvasWidth, maxAlong) : Math.max(5, el.textSize)
+  const fontSpec = el.fontName ? `${size}px "${el.fontName}"` : `${size}px sans-serif`
+  await loadTextFont(el.fontName, fontSpec)
+  const maxWidth = el.fitWidth ? Infinity : textWrapWidth(canvasWidth, el.rotateText, size * 1.2, growable)
+  return layoutText(ctx, el, size, maxWidth)
+}
+
+async function drawTextOverlay(
+  ctx: CanvasRenderingContext2D,
+  el: TextElement,
+  region: { top: number; height: number } | null = null,
+  growable = false,
+): Promise<void> {
+  const { text, hAlign, vAlign, textOffsetX, textOffsetY, rotateText, blackText, outline } = el
+  if (!text.trim()) return
+
+  const maxAlong = growable ? Infinity : (region?.height ?? ctx.canvas.height)
+  const { size, fontSpec, lines, lineMetrics, lineHeights, lineWidths, lineSpacing, blockW, blockH, strokeW, pad } =
+    await textLayoutFor(ctx, el, ctx.canvas.width, maxAlong, growable)
 
   // Render into a tight off-screen canvas so we can rotate it
   const textCanvas = document.createElement('canvas')
@@ -637,51 +703,15 @@ async function measureTextDimensions(
   el: TextElement,
   canvasWidth: number,
 ): Promise<{ w: number; h: number }> {
-  const { text, fontName, textSize, rotateText, outline } = el
-  const size = Math.max(5, textSize)
-  const fontSpec = fontName ? `${size}px "${fontName}"` : `${size}px sans-serif`
-
-  if (fontName) {
-    const p = fontLoadPromises.get(fontName)
-    if (p) await p
-  }
-  await document.fonts.load(fontSpec).catch(() => {})
-
   const tmpCanvas = document.createElement('canvas')
   tmpCanvas.width = canvasWidth
   tmpCanvas.height = 1
   const ctx = tmpCanvas.getContext('2d')!
-  ctx.font = fontSpec
-
-  const maxWidth = textWrapWidth(canvasWidth, rotateText, size * 1.2, true)
-  const lines = wrapText(ctx, text.trim(), maxWidth)
-
-  const lineSpacing = Math.max(2, size / 5)
-  const lineMetrics = lines.map(l => ctx.measureText(l))
-  const lineHeights = lineMetrics.map(m =>
-    (m.actualBoundingBoxAscent ?? size) + (m.actualBoundingBoxDescent ?? size * 0.2)
-  )
-  const blockH = lineHeights.reduce((s, h) => s + h, 0) + lineSpacing * (lines.length - 1)
-  const blockW = Math.max(...lineMetrics.map(m => m.width), 1)
-
-  const strokeW = outline ? Math.max(1, size / 12) : 0
-  const pad = strokeW + 2
-
-  let tw = blockW + pad * 2
-  let th = blockH + pad * 2
-
-  const angle = (rotateText % 360 + 360) % 360
-  if (angle !== 0) {
-    const rad = (angle * Math.PI) / 180
-    const cos = Math.abs(Math.cos(rad))
-    const sin = Math.abs(Math.sin(rad))
-    const rw = Math.round(tw * cos + th * sin)
-    const rh = Math.round(tw * sin + th * cos)
-    tw = rw
-    th = rh
-  }
-
-  return { w: tw, h: th }
+  const layout = await textLayoutFor(ctx, el, canvasWidth, Infinity, true)
+  const angle = (el.rotateText % 360 + 360) % 360
+  if (angle === 0) return { w: layout.blockW + layout.pad * 2, h: layout.blockH + layout.pad * 2 }
+  const span = rotatedSpan(layout, el.rotateText)
+  return { w: Math.round(span.across), h: Math.round(span.along) }
 }
 
 // ── Main render function ─────────────────────────────────────────────────────
