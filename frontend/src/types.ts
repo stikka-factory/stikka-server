@@ -115,6 +115,9 @@ export interface TextElement {
   rotateText: number
   blackText: boolean
   outline: boolean
+  // Size the text so it spans the label's width (after rotation) instead of
+  // using textSize. Lines break only at newlines then.
+  fitWidth?: boolean
 }
 
 export function makeTextElement(fontName = ''): TextElement {
@@ -130,6 +133,7 @@ export function makeTextElement(fontName = ''): TextElement {
     rotateText: 0,
     blackText: true,
     outline: true,
+    fitWidth: false,
   }
 }
 

@@ -78,7 +78,18 @@ function textElementFields(t: TextElement, isFirst: boolean, renderList: () => v
   return el('div', { class: 'text-element' },
     el('div', {}, textArea),
     el('div', { class: 'select-row' }, el('label', {}, 'Font'), fontPicker),
-    slider('Size', 8, 200, 1, t.textSize, v => { t.textSize = v; schedulePreview() }),
+    ...(() => {
+      // With Fit to width on, the size follows the label and the slider is idle.
+      const size = slider('Size', 8, 200, 1, t.textSize, v => { t.textSize = v; schedulePreview() })
+      const sizeInput = size.querySelector('input') as HTMLInputElement
+      const setFit = (on: boolean) => {
+        sizeInput.disabled = on
+        size.classList.toggle('disabled', on)
+      }
+      setFit(Boolean(t.fitWidth))
+      const fit = toggle('Fit to width', Boolean(t.fitWidth), v => { t.fitWidth = v; setFit(v); schedulePreview() })
+      return [size, el('div', { class: 'toggle-row' }, fit)] as HTMLElement[]
+    })(),
     ...(() => {
       const xOff = slider('X-Offset', -500, 500, 1, t.textOffsetX, v => { t.textOffsetX = v; schedulePreview() })
       const yOff = slider('Y-Offset', -500, 500, 1, t.textOffsetY, v => { t.textOffsetY = v; schedulePreview() })
