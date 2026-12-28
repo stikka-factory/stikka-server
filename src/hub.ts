@@ -125,7 +125,8 @@ function zeroCounts(): Counts {
 
 interface LiveNode {
   socket: WebSocket
-  alive: boolean
+  // Ping rounds since the node was last heard from (a pong or any message).
+  missed: number
   // The first status after connecting tells whether the node just booted.
   uptimeSeen: boolean
 }
@@ -133,6 +134,17 @@ interface LiveNode {
 // A node whose first status after connecting reports less uptime than this
 // was restarted, not just reconnected.
 const RESTART_UPTIME_S = 300
+
+// A node is dropped after this many ping rounds without a sign of life, so
+// with the default 20 s interval after 60-80 s: crowded Wi-Fi often stalls
+// for half a minute and then carries on over the same TCP connection.
+const PING_MAX_MISSED = 3
+
+// A job that fails with one of these never reached the printer, so it is
+// safe to send again. A node reports them from its payload download.
+const DOWNLOAD_FAILURE = /^(download failed|download incomplete|checksum mismatch|could not open payload connection)/
+// Attempts per print, the first one included.
+const JOB_MAX_ATTEMPTS = 3
 
 function labelText(label: unknown): string {
   const l = label as { width?: unknown; length?: unknown } | null | undefined
@@ -251,15 +263,16 @@ export class Hub {
     const previous = this.nodes.get(nodeId)
     if (previous) previous.socket.close(4000, 'replaced by a newer connection')
 
-    const live: LiveNode = { socket, alive: true, uptimeSeen: false }
+    const live: LiveNode = { socket, missed: 0, uptimeSeen: false }
     this.nodes.set(nodeId, live)
     socket.on('pong', () => {
-      live.alive = true
+      live.missed = 0
     })
     // Handle a node's messages strictly in order: each one is async (DB
     // writes), and a status must never overtake the hello sent before it.
     let queue = Promise.resolve()
     socket.on('message', (data, isBinary) => {
+      live.missed = 0
       if (isBinary) return
       const text = data.toString()
       queue = queue
@@ -305,14 +318,12 @@ export class Hub {
 
   private pingNodes(): void {
     for (const [nodeId, live] of this.nodes) {
-      // Two missed pings in a row (no pong since the previous round) and the
-      // node is considered gone.
-      if (!live.alive) {
-        this.eventLater(nodeId, 'stopped answering pings, dropping the connection', {}, 'warn')
+      if (live.missed >= PING_MAX_MISSED) {
+        this.eventLater(nodeId, `stopped answering pings (${live.missed} in a row), dropping the connection`, {}, 'warn')
         live.socket.terminate()
         continue
       }
-      live.alive = false
+      live.missed++
       try {
         live.socket.ping()
       } catch (err) {
@@ -731,6 +742,27 @@ export class Hub {
       await this.event(nodeId, `job ${jobId} ${status}${message ? `: ${message}` : ''}`, { jobId }, status === 'failed' ? 'warn' : 'info')
     }
     if (rowCount) this.broadcast({ type: 'job.updated', job_id: jobId, node_id: nodeId, status, message })
+    if (rowCount && status === 'failed' && message && DOWNLOAD_FAILURE.test(message)) await this.retryJob(nodeId, jobId)
+  }
+
+  // Sends a job whose download failed again, as a new job: the node ignores a
+  // job id it has seen before. Nothing was printed, so this can't print twice.
+  // Queued if the node is offline by now; it is offered on reconnect.
+  private async retryJob(nodeId: string, jobId: string): Promise<void> {
+    const id = newJobId()
+    const { rows } = await this.db.query<{ attempt: number }>(
+      `insert into jobs (id, node_id, payload_type, payload, payload_sha256, copies, attempt, expires_at)
+       select $1, node_id, payload_type, payload, payload_sha256, copies, attempt + 1, now() + make_interval(secs => $3)
+       from jobs where id = $2 and node_id = $4 and attempt < $5
+       returning attempt`,
+      [id, jobId, this.config.JOB_TTL_S, nodeId, JOB_MAX_ATTEMPTS],
+    )
+    if (!rows[0]) {
+      await this.event(nodeId, `job ${jobId} not retried: ${JOB_MAX_ATTEMPTS} attempts failed`, { jobId }, 'warn')
+      return
+    }
+    await this.event(nodeId, `job ${jobId} retried as job ${id} (attempt ${rows[0].attempt} of ${JOB_MAX_ATTEMPTS})`, { jobId, retryJobId: id })
+    if (!(await this.offerJob(id))) await this.event(nodeId, `job ${id} queued (printer offline)`, { jobId: id })
   }
 
   async expireJobs(): Promise<void> {
