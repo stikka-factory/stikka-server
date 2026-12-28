@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Stikka Lokaal</title>
+    <script>
+      // Same theme choice as index.html. All themes share one built-in
+      // stylesheet, so there is no file to swap: the inert #theme-link takes
+      // the place of the stylesheet link applyTheme() would repoint.
+      (function () {
+        var stored = null
+        try { stored = window.localStorage.getItem('stikka_theme') } catch (e) {}
+        var theme = ['alice', 'bob', 'eve', 'mallory'].indexOf(stored) !== -1 ? stored : 'mallory'
+        document.documentElement.setAttribute('data-theme', theme)
+      })()
+    </script>
+    <meta id="theme-link" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

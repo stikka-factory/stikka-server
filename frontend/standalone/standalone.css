@@ -1,0 +1,20 @@
+/* What the single-file build adds on top of the app's own styles. */
+:root[data-theme="alice"], :root[data-theme="bob"] { color-scheme: light }
+.printer-bar { margin-bottom: 0.75rem }
+.printer-bar-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end; justify-content: center }
+.bar-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; font-weight: 700 }
+.bar-field .text-input { width: 7.5rem }
+.printer-bar .toggle { align-self: center }
+.font-search { position: sticky; top: 0; z-index: 1 }
+/* Thousands of installed fonts: only load and draw the ones scrolled into view. */
+.font-picker-item { content-visibility: auto; contain-intrinsic-size: auto 2.2rem }
+/* Font names need more room than the control column: use the label's too. */
+.controls-col .font-picker-list { left: calc(-110px - 0.5rem) }
+/* One printer, described in the bar: nothing to pick. */
+.one-printer .printer-select { display: none }
+.one-printer .printer-row { justify-content: flex-end }
+.one-printer .simple-view .printer-row { display: none }
+.bar-info { align-self: center; font-weight: 700 }
+.bar-info-error { color: var(--accent); text-decoration: underline }
+/* No "Fork me on GitHub" ribbon. */
+.github-ribbon { display: none }
